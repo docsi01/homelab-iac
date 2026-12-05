@@ -1,0 +1,6 @@
+nfs:
+  server: 192.168.88.21
+  path: /Pve-x299/k8s
+storageClass:
+  name: nfs
+  defaultClass: false

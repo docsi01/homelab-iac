@@ -1,0 +1,57 @@
+- name: Platform services (MetalLB, Traefik, NFS provisioner)
+  hosts: control_plane
+  become: true
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  vars:
+    platform_dir: "{{ playbook_dir }}/../k8s/platform"
+  tasks:
+    - name: Install helm
+      ansible.builtin.shell: >
+        set -o pipefail;
+        curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+      args:
+        executable: /bin/bash
+        creates: /usr/local/bin/helm
+
+    - name: Copy platform files to the control plane
+      ansible.builtin.copy:
+        src: "{{ platform_dir }}/"
+        dest: /opt/platform/
+        mode: "0644"
+
+    - name: Add helm repositories
+      ansible.builtin.command: "helm repo add {{ item.name }} {{ item.url }} --force-update"
+      loop:
+        - { name: metallb, url: "https://metallb.github.io/metallb" }
+        - { name: traefik, url: "https://traefik.github.io/charts" }
+        - { name: nfs-subdir, url: "https://kubernetes-sigs.github.io/nfs-subdir-external-provisioner/" }
+      changed_when: false
+
+    - name: Update helm repositories
+      ansible.builtin.command: helm repo update
+      changed_when: false
+
+    - name: MetalLB
+      ansible.builtin.command: >
+        helm upgrade --install metallb metallb/metallb
+        -n metallb-system --create-namespace --wait --timeout 5m
+
+    - name: MetalLB address pool (retry until the webhook is ready)
+      ansible.builtin.command: kubectl apply -f /opt/platform/metallb-config.yaml
+      register: pool
+      until: pool.rc == 0
+      retries: 12
+      delay: 10
+
+    - name: Traefik
+      ansible.builtin.command: >
+        helm upgrade --install traefik traefik/traefik
+        -n traefik --create-namespace -f /opt/platform/traefik-values.yaml
+        --wait --timeout 5m
+
+    - name: NFS dynamic provisioner
+      ansible.builtin.command: >
+        helm upgrade --install nfs-provisioner nfs-subdir/nfs-subdir-external-provisioner
+        -n nfs-provisioner --create-namespace -f /opt/platform/nfs-values.yaml
+        --wait --timeout 5m

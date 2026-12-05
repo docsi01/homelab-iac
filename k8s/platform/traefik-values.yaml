@@ -1,0 +1,6 @@
+service:
+  annotations:
+    metallb.io/loadBalancerIPs: 192.168.88.100
+ingressClass:
+  enabled: true
+  isDefaultClass: true
