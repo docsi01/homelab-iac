@@ -1,0 +1,19 @@
+all:
+  children:
+    control_plane:
+      hosts:
+        k8s-cp-1:
+          ansible_host: 192.168.88.120
+    workers:
+      hosts:
+        k8s-w-1:
+          ansible_host: 192.168.88.121
+        k8s-w-2:
+          ansible_host: 192.168.88.122
+        k8s-w-3:
+          ansible_host: 192.168.88.123
+          node_labels: ["workload=pdf", "gpu=nvidia"]
+    k8s:
+      children:
+        control_plane:
+        workers:
