@@ -6,23 +6,27 @@ resource "proxmox_download_file" "ubuntu_noble" {
   file_name    = "noble-server-cloudimg-amd64.qcow2" # must end in .qcow2 for import
 }
 
-resource "proxmox_virtual_environment_vm" "test" {
-  name            = "iac-test"
-  vm_id           = 200
+resource "proxmox_virtual_environment_vm" "node" {
+  for_each = local.nodes
+
+  name            = each.key
+  vm_id           = each.value.vm_id
   node_name       = var.node_name
-  stop_on_destroy = true # we have no guest agent yet
+  tags            = ["iac", each.value.role]
+  on_boot         = true
+  stop_on_destroy = true
 
   cpu {
-    cores = 2
+    cores = each.value.cores
     type  = "host"
   }
 
   memory {
-    dedicated = 4096
+    dedicated = each.value.memory
   }
 
   agent {
-    enabled = false # turned on once the agent is installed
+    enabled = false
   }
 
   disk {
@@ -31,7 +35,7 @@ resource "proxmox_virtual_environment_vm" "test" {
     interface    = "virtio0"
     iothread     = true
     discard      = "on"
-    size         = 40
+    size         = each.value.disk
   }
 
   network_device {
@@ -42,7 +46,7 @@ resource "proxmox_virtual_environment_vm" "test" {
     datastore_id = "local-lvm"
     ip_config {
       ipv4 {
-        address = "192.168.88.120/24"
+        address = "${each.value.ip}/24"
         gateway = "192.168.88.1"
       }
     }
