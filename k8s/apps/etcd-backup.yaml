@@ -1,0 +1,132 @@
+# Nightly etcd snapshot of the kubeadm cluster, stored on the NAS.
+#
+# Before applying:
+#   1. NAS: create a folder `backups` inside the `Pve-x299` share (File Station).
+#   2. Replace ETCD_IMAGE with the image your cluster already runs:
+#        ETCD_IMAGE=$(kubectl get pod -n kube-system etcd-k8s-ctrlr \
+#          -o jsonpath='{.spec.containers[0].image}')
+#        sed "s|ETCD_IMAGE|$ETCD_IMAGE|" etcd-backup.yaml | kubectl apply -f -
+#
+# Test now instead of waiting for the schedule:
+#   kubectl create job --from=cronjob/etcd-backup etcd-backup-test -n backups
+#   kubectl logs -n backups job/etcd-backup-test --all-containers
+#
+# Snapshots land in <share>/backups/etcd/etcd-YYYYMMDD-HHMM.db (UTC time in the name).
+# The newest 14 are kept. NOTE: a snapshot contains every Secret in the cluster,
+# so keep that folder private.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: backups
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: backups-nfs
+spec:
+  capacity:
+    storage: 100Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: backups
+    name: backups-data
+  nfs:
+    server: 192.168.88.21
+    path: /Pve-x299/backups
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: backups-data
+  namespace: backups
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: backups-nfs
+  resources:
+    requests:
+      storage: 100Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: etcd-backup
+  namespace: backups
+spec:
+  schedule: "30 3 * * *"
+  timeZone: Europe/Budapest
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          # etcd listens on 127.0.0.1:2379 of the control-plane node
+          hostNetwork: true
+          nodeSelector:
+            node-role.kubernetes.io/control-plane: ""
+          tolerations:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+              effect: NoSchedule
+          initContainers:
+            # etcd's image has no shell, so each step is a plain etcdctl call
+            - name: snapshot
+              image: ETCD_IMAGE
+              command:
+                - etcdctl
+                - --endpoints=https://127.0.0.1:2379
+                - --cacert=/etc/kubernetes/pki/etcd/ca.crt
+                - --cert=/etc/kubernetes/pki/etcd/server.crt
+                - --key=/etc/kubernetes/pki/etcd/server.key
+                - snapshot
+                - save
+                - /backup/.new.db
+              volumeMounts:
+                - name: etcd-pki
+                  mountPath: /etc/kubernetes/pki/etcd
+                  readOnly: true
+                - name: backup
+                  mountPath: /backup
+                  subPath: etcd
+            - name: verify
+              image: ETCD_IMAGE
+              command:
+                - etcdctl
+                - snapshot
+                - status
+                - /backup/.new.db
+                - -w
+                - table
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+                  subPath: etcd
+          containers:
+            # only runs if the snapshot saved and verified: name it, then keep the newest 14
+            - name: rotate
+              image: busybox:1.36
+              command:
+                - sh
+                - -c
+                - >-
+                  mv /backup/.new.db /backup/etcd-$(date +%Y%m%d-%H%M).db &&
+                  ls -1t /backup/etcd-*.db | tail -n +15 | xargs -r rm -- ;
+                  ls -lh /backup
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+                  subPath: etcd
+          volumes:
+            - name: etcd-pki
+              hostPath:
+                path: /etc/kubernetes/pki/etcd
+                type: Directory
+            - name: backup
+              persistentVolumeClaim:
+                claimName: backups-data

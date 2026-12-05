@@ -1,0 +1,29 @@
+- name: Deploy applications
+  hosts: control_plane
+  become: true
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  vars:
+    apps_dir: "{{ playbook_dir }}/../k8s/apps"
+  tasks:
+    - name: Copy app manifests to the control plane
+      ansible.builtin.copy:
+        src: "{{ apps_dir }}/"
+        dest: /opt/apps/
+        mode: "0644"
+
+    - name: Apply Uptime Kuma, Speedtest Tracker, Homepage and the PDF parser
+      ansible.builtin.command: "kubectl apply -f /opt/apps/{{ item }}.yaml"
+      loop: [uptime-kuma, speedtest-tracker, homepage]
+
+    - name: Look up the etcd image this cluster runs
+      ansible.builtin.command: >
+        kubectl -n kube-system get pod etcd-{{ inventory_hostname }}
+        -o jsonpath={.spec.containers[0].image}
+      register: etcd_image
+      changed_when: false
+
+    - name: Apply the etcd backup job
+      ansible.builtin.shell: >
+        sed "s|ETCD_IMAGE|{{ etcd_image.stdout }}|" /opt/apps/etcd-backup.yaml
+        | kubectl apply -f -

@@ -1,0 +1,401 @@
+# PDF parser for node-3: watches /in on the NAS share and writes Markdown to /out.
+#
+# Before applying:
+#   1. NAS: create the folder `pdfs` inside the `Pve-x299` share (File Station).
+#   2. kubectl label node k8s-w-3 workload=pdf --overwrite
+#      kubectl taint node k8s-w-3 workload=pdf:NoSchedule --overwrite
+#
+# Then:  kubectl apply -f pdf-parser.yaml
+# Drop PDFs into  <share>/pdfs/in  -> Markdown appears in  <share>/pdfs/out
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pdf-parser
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pdf-nfs
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: pdf-parser
+    name: pdf-data
+  nfs:
+    server: 192.168.88.21
+    path: /Pve-x299/pdfs
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pdf-data
+  namespace: pdf-parser
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: ""
+  volumeName: pdf-nfs
+  resources:
+    requests:
+      storage: 50Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pdf-parser-script
+  namespace: pdf-parser
+data:
+  parser.py: |
+    #!/usr/bin/env python3
+    """PDF -> Markdown parser for lecture slides and documents.
+ 
+    Per page it combines:
+      * the PDF text layer (pdftotext), which is exact and keeps accents, and
+      * OCR (tesseract) of embedded content images (screenshots, diagrams, scans).
+        Decorative images that repeat across the deck (logos, banners) are skipped.
+ 
+    Pages without a text layer (scanned PDFs) fall back to OCR text entirely.
+ 
+    Modes:
+      parser.py                      watch DATA_DIR/in, write DATA_DIR/out/*.md
+      parser.py file.pdf [out.md]    parse one file and exit
+ 
+    Only needs poppler-utils (pdftotext, pdfimages, pdfinfo) and tesseract-ocr.
+    """
+    import hashlib
+    import logging
+    import math
+    import os
+    import re
+    import shutil
+    import subprocess
+    import sys
+    import tempfile
+    import time
+    from collections import defaultdict
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime
+    from pathlib import Path
+ 
+    DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
+    IN_DIR = DATA_DIR / "in"
+    OUT_DIR = DATA_DIR / "out"
+    POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "30"))
+    SETTLE_SECONDS = int(os.environ.get("SETTLE_SECONDS", "10"))  # file must be idle this long
+    OCR_ENABLED = os.environ.get("OCR", "1") not in ("0", "false", "no")
+    OCR_LANGS = os.environ.get("OCR_LANGS", "hun+eng")
+    OCR_PSM = os.environ.get("OCR_PSM", "6")
+    MIN_IMG_W = int(os.environ.get("MIN_IMG_W", "120"))
+    MIN_IMG_H = int(os.environ.get("MIN_IMG_H", "40"))
+    WORKERS = int(os.environ.get("WORKERS", str(max(1, (os.cpu_count() or 2) - 1))))
+    MAX_PAGES = int(os.environ.get("MAX_PAGES", "1000"))
+ 
+    log = logging.getLogger("pdfparse")
+ 
+ 
+    def run(cmd, timeout=300, env=None):
+        res = subprocess.run(cmd, capture_output=True, timeout=timeout, env=env)
+        if res.returncode != 0:
+            err = res.stderr.decode("utf-8", "replace").strip()[:300]
+            raise RuntimeError(f"{cmd[0]} failed ({res.returncode}): {err}")
+        return res.stdout
+ 
+ 
+    def ocr_languages():
+        """Use the preferred languages that tesseract actually has installed."""
+        try:
+            out = run(["tesseract", "--list-langs"]).decode("utf-8", "replace")
+        except Exception as exc:  # tesseract missing
+            log.warning("tesseract unavailable (%s), OCR disabled", exc)
+            return None
+        have = {line.strip() for line in out.splitlines()[1:]}
+        want = [lang for lang in OCR_LANGS.split("+") if lang]
+        use = [lang for lang in want if lang in have]
+        for lang in want:
+            if lang not in have:
+                log.warning("tesseract language '%s' not installed", lang)
+        if not use:
+            use = ["eng"] if "eng" in have else None
+        return "+".join(use) if use else None
+ 
+ 
+    def pdf_info(pdf):
+        out = run(["pdfinfo", str(pdf)]).decode("utf-8", "replace")
+        pages = int(re.search(r"^Pages:\s+(\d+)", out, re.M).group(1))
+        size = re.search(r"^Page size:\s+([\d.]+) x ([\d.]+)", out, re.M)
+        landscape = bool(size) and float(size.group(1)) > float(size.group(2))
+        return pages, landscape
+ 
+ 
+    def text_layer(pdf, pages):
+        raw = run(["pdftotext", "-enc", "UTF-8", str(pdf), "-"]).decode("utf-8", "replace")
+        parts = raw.split("\f")
+        parts = (parts + [""] * pages)[:pages]
+        return [clean_text(p) for p in parts]
+ 
+ 
+    def clean_text(text):
+        lines = [ln.rstrip() for ln in text.replace("\r", "").split("\n")]
+        text = "\n".join(lines)
+        return re.sub(r"\n{3,}", "\n\n", text).strip()
+ 
+ 
+    def alnum_len(text):
+        return sum(ch.isalnum() for ch in text)
+ 
+ 
+    def content_images(pdf, workdir, pages):
+        """Extract embedded images, return {page: [png paths]} without decorations."""
+        listing = run(["pdfimages", "-list", str(pdf)]).decode("utf-8", "replace").splitlines()[2:]
+        rows = [ln.split() for ln in listing if ln.strip()]
+        prefix = workdir / "img"
+        run(["pdfimages", "-png", "-p", str(pdf), str(prefix)], timeout=600)
+        files = sorted(workdir.glob("img-*.png"))
+        if len(files) != len(rows):
+            log.warning("image list/file mismatch (%d vs %d), skipping smask filter", len(rows), len(files))
+            rows = [None] * len(files)
+ 
+        per_page = defaultdict(list)
+        seen_on = defaultdict(set)
+        for row, path in zip(rows, files):
+            if row is not None:
+                page, kind, width, height = int(row[0]), row[2], int(row[3]), int(row[4])
+                if kind in ("smask", "mask") or width < MIN_IMG_W or height < MIN_IMG_H:
+                    continue
+            else:
+                page = int(path.name.split("-")[1])
+            digest = hashlib.sha1(path.read_bytes()).hexdigest()
+            per_page[page].append((digest, path))
+            seen_on[digest].add(page)
+ 
+        # an image on most pages is part of the slide template, not content
+        limit = max(3, math.ceil(0.4 * pages))
+        result = {}
+        for page, items in per_page.items():
+            keep, used = [], set()
+            for digest, path in items:
+                if len(seen_on[digest]) >= limit or digest in used:
+                    continue
+                used.add(digest)
+                keep.append(path)
+            if keep:
+                result[page] = keep
+        return result
+ 
+ 
+    def ocr_image(path, langs):
+        env = dict(os.environ, OMP_THREAD_LIMIT="1")  # parallelise per image, not inside tesseract
+        raw = run(["tesseract", str(path), "stdout", "-l", langs, "--psm", OCR_PSM], timeout=180, env=env)
+        lines = []
+        for line in raw.decode("utf-8", "replace").splitlines():
+            line = line.strip()
+            if alnum_len(line) < 2:
+                continue
+            if len(line) < 6 and alnum_len(line) / len(line) < 0.5:
+                continue
+            lines.append(line)
+        text = "\n".join(lines)
+        return text if looks_like_text(text) else ""
+ 
+ 
+    def looks_like_text(text):
+        """Reject OCR noise from photos and illustrations (mostly 1-2 letter fragments)."""
+        letters = sum(ch.isalpha() for ch in text)
+        if alnum_len(text) < 8 or letters == 0:
+            return False
+        in_words = sum(len(run) for run in re.findall(r"[^\W\d_]{3,}", text))
+        ratio = in_words / letters
+        return ratio >= 0.5 or (alnum_len(text) >= 80 and ratio >= 0.35)
+ 
+ 
+    def render_markdown(pdf, texts, ocr, landscape, langs):
+        unit = "Slide" if landscape else "Page"
+        out = [f"# {pdf.stem}", "",
+               f"*{len(texts)} pages · parsed {datetime.now():%Y-%m-%d %H:%M}"
+               + (f" · OCR {langs}" if langs else " · no OCR") + "*", ""]
+        for number, text in enumerate(texts, 1):
+            extra = ocr.get(number, [])
+            lines = text.split("\n") if text else []
+            # drop the bare page number that the slide template adds as its own line
+            for idx, line in enumerate(lines):
+                if line.strip() == str(number):
+                    del lines[idx]
+                    break
+            scanned = alnum_len(text) < 20 and extra
+            if scanned:
+                lines, extra_blocks = extra[0].split("\n"), extra[1:]
+            else:
+                extra_blocks = extra
+            title, body = "", lines
+            if not scanned:
+                # first non-empty line is the slide/page title; the rest is the body
+                first = next((i for i, ln in enumerate(lines) if ln.strip()), None)
+                if first is not None:
+                    title, body = lines[first].strip(), lines[first + 1:]
+            out.append(f"## {unit} {number}" + (f": {title[:90]}" if title else ""))
+            out.append("")
+            if body and "\n".join(body).strip():
+                out.append("\n".join(body).strip())
+                out.append("")
+            for block in extra_blocks:
+                out.append("**Image text (OCR):**")
+                out.append("")
+                out.append("```text")
+                out.append(block)
+                out.append("```")
+                out.append("")
+        return "\n".join(out).rstrip() + "\n"
+ 
+ 
+    def parse_pdf(pdf, out_md):
+        pdf, out_md = Path(pdf), Path(out_md)
+        started = time.time()
+        pages, landscape = pdf_info(pdf)
+        if pages > MAX_PAGES:
+            raise RuntimeError(f"{pages} pages exceeds MAX_PAGES={MAX_PAGES}")
+        texts = text_layer(pdf, pages)
+        langs = ocr_languages() if OCR_ENABLED else None
+        ocr = defaultdict(list)
+        if langs:
+            with tempfile.TemporaryDirectory(prefix="pdfimg-") as tmp:
+                images = content_images(pdf, Path(tmp), pages)
+                jobs = [(page, path) for page, paths in sorted(images.items()) for path in paths]
+                with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+                    results = list(pool.map(lambda job: ocr_image(job[1], langs), jobs))
+                for (page, _), text in zip(jobs, results):
+                    if text:
+                        ocr[page].append(text)
+                log.info("%s: %d content images OCR'd on %d pages", pdf.name, len(jobs), len(images))
+        markdown = render_markdown(pdf, texts, ocr, landscape, langs)
+        out_md.parent.mkdir(parents=True, exist_ok=True)
+        tmp_out = out_md.with_suffix(".md.part")
+        tmp_out.write_text(markdown, encoding="utf-8")
+        os.chmod(tmp_out, 0o666)
+        os.replace(tmp_out, out_md)
+        log.info("%s -> %s (%d pages, %.1fs)", pdf.name, out_md.name, pages, time.time() - started)
+ 
+ 
+    def pending_files():
+        now = time.time()
+        for pdf in sorted(IN_DIR.rglob("*")):
+            if not pdf.is_file() or pdf.suffix.lower() != ".pdf":
+                continue
+            if now - pdf.stat().st_mtime < SETTLE_SECONDS:
+                continue  # still being copied
+            out_md = OUT_DIR / pdf.relative_to(IN_DIR).with_suffix(".md")
+            if out_md.exists() and out_md.stat().st_mtime >= pdf.stat().st_mtime:
+                continue
+            err = out_md.with_suffix(".error.txt")
+            if err.exists() and err.stat().st_mtime >= pdf.stat().st_mtime:
+                continue  # failed before; retried when the PDF is replaced
+            yield pdf, out_md
+ 
+ 
+    def watch():
+        for directory in (IN_DIR, OUT_DIR):
+            directory.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(directory, 0o777)
+            except OSError:
+                pass
+        log.info("watching %s every %ss (ocr=%s langs=%s workers=%d)",
+                 IN_DIR, POLL_SECONDS, OCR_ENABLED, OCR_LANGS, WORKERS)
+        while True:
+            for pdf, out_md in pending_files():
+                try:
+                    parse_pdf(pdf, out_md)
+                    out_md.with_suffix(".error.txt").unlink(missing_ok=True)
+                except Exception as exc:
+                    log.error("%s failed: %s", pdf.name, exc)
+                    err = out_md.with_suffix(".error.txt")
+                    err.parent.mkdir(parents=True, exist_ok=True)
+                    err.write_text(f"{datetime.now():%Y-%m-%d %H:%M} {exc}\n", encoding="utf-8")
+            time.sleep(POLL_SECONDS)
+ 
+ 
+    def main():
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
+        if shutil.which("pdftotext") is None:
+            sys.exit("poppler-utils is required (pdftotext, pdfimages, pdfinfo)")
+        if len(sys.argv) > 1:
+            pdf = Path(sys.argv[1])
+            out_md = Path(sys.argv[2]) if len(sys.argv) > 2 else pdf.with_suffix(".md")
+            parse_pdf(pdf, out_md)
+        else:
+            watch()
+ 
+ 
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pdf-parser
+  namespace: pdf-parser
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: pdf-parser
+  template:
+    metadata:
+      labels:
+        app: pdf-parser
+    spec:
+      nodeSelector:
+        workload: pdf
+      tolerations:
+        - key: workload
+          operator: Equal
+          value: pdf
+          effect: NoSchedule
+      containers:
+        - name: parser
+          image: python:3.12-slim
+          # Installs poppler + tesseract (English and Hungarian) on start, ~1 minute.
+          # Bake these into your own image later if the startup delay bothers you.
+          command:
+            - sh
+            - -c
+            - >-
+              apt-get update &&
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends
+              poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-hun &&
+              rm -rf /var/lib/apt/lists/* &&
+              exec python3 -u /app/parser.py
+          env:
+            - name: DATA_DIR
+              value: /data
+            - name: POLL_SECONDS
+              value: "30"
+            - name: OCR_LANGS
+              value: hun+eng
+            - name: WORKERS
+              value: "3"
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "3"
+              memory: 3Gi
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: script
+          configMap:
+            name: pdf-parser-script
+        - name: data
+          persistentVolumeClaim:
+            claimName: pdf-data
+ 
