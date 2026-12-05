@@ -3,9 +3,6 @@
 Infrastructure as Code for my Proxmox + Kubernetes homelab. The goal is that the whole
 cluster can be rebuilt from this repository, starting from a bare Proxmox host.
 
-> **Status: work in progress.** Milestones are tracked in the [Roadmap](#roadmap).
-> Only what is checked off there is implemented and tested.
-
 ## Overview
 
 | Layer | Tool | What it does |

@@ -1,0 +1,136 @@
+- name: Install base packages
+  ansible.builtin.apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - gpg
+      - nfs-common
+      - qemu-guest-agent
+      - containerd
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Check whether the VM exposes the guest agent channel
+  ansible.builtin.stat:
+    path: /dev/virtio-ports/org.qemu.guest_agent.0
+  register: ga_channel
+
+- name: Start the QEMU guest agent when the channel exists
+  ansible.builtin.systemd:
+    name: qemu-guest-agent
+    state: started
+  when: ga_channel.stat.exists
+
+# --- swap must be off for kubelet ---
+- name: Turn swap off now
+  ansible.builtin.command: swapoff -a
+  changed_when: false
+
+- name: Comment out swap in fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\sswap\s.*)$'
+    replace: '# \1'
+
+# --- kernel modules and network sysctls ---
+- name: Load kernel modules at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/k8s.conf
+    mode: "0644"
+    content: |
+      overlay
+      br_netfilter
+
+- name: Load kernel modules now
+  ansible.builtin.command: "modprobe {{ item }}"
+  loop: [overlay, br_netfilter]
+  changed_when: false
+
+- name: Kernel network settings for Kubernetes
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-k8s.conf
+    sysctl_set: true
+    reload: true
+    state: present
+  loop:
+    - { key: net.bridge.bridge-nf-call-iptables, value: "1" }
+    - { key: net.bridge.bridge-nf-call-ip6tables, value: "1" }
+    - { key: net.ipv4.ip_forward, value: "1" }
+
+# --- containerd with the systemd cgroup driver ---
+- name: Make sure /etc/containerd exists
+  ansible.builtin.file:
+    path: /etc/containerd
+    state: directory
+    mode: "0755"
+
+- name: Check whether containerd config has a full default
+  ansible.builtin.command: grep -q SystemdCgroup /etc/containerd/config.toml
+  register: containerd_cfg
+  failed_when: false
+  changed_when: false
+
+- name: Generate default containerd config
+  ansible.builtin.shell: containerd config default > /etc/containerd/config.toml
+  when: containerd_cfg.rc != 0
+  notify: Restart containerd
+
+- name: Use the systemd cgroup driver
+  ansible.builtin.replace:
+    path: /etc/containerd/config.toml
+    regexp: 'SystemdCgroup = false'
+    replace: 'SystemdCgroup = true'
+  notify: Restart containerd
+
+- name: Use the pause image kubeadm expects
+  ansible.builtin.replace:
+    path: /etc/containerd/config.toml
+    regexp: 'sandbox_image = ".*"'
+    replace: 'sandbox_image = "registry.k8s.io/pause:3.10"'
+  notify: Restart containerd
+
+- name: Make sure containerd is enabled
+  ansible.builtin.systemd:
+    name: containerd
+    enabled: true
+    state: started
+
+- name: Apply pending handlers before continuing
+  ansible.builtin.meta: flush_handlers
+
+# --- Kubernetes packages ---
+- name: Kubernetes apt key
+  ansible.builtin.shell: >
+    set -o pipefail;
+    curl -fsSL https://pkgs.k8s.io/core:/stable:/v{{ k8s_minor }}/deb/Release.key
+    | gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+  args:
+    executable: /bin/bash
+    creates: /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+- name: Kubernetes apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v{{ k8s_minor }}/deb/ /"
+    filename: kubernetes
+    state: present
+
+- name: Install kubelet, kubeadm and kubectl
+  ansible.builtin.apt:
+    name: [kubelet, kubeadm, kubectl]
+    state: present
+    update_cache: true
+
+- name: Hold the Kubernetes packages so apt upgrade does not move them
+  ansible.builtin.dpkg_selections:
+    name: "{{ item }}"
+    selection: hold
+  loop: [kubelet, kubeadm, kubectl]
+
+- name: Enable kubelet (it starts for real after kubeadm init/join)
+  ansible.builtin.systemd:
+    name: kubelet
+    enabled: true
