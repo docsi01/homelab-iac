@@ -14,12 +14,18 @@ kind: ClusterRole
 metadata:
   name: homepage
 rules:
-- apiGroups: [""]
-  resources: ["namespaces", "pods", "nodes"]
-  verbs: ["get", "list"]
-- apiGroups: ["metrics.k8s.io"]
-  resources: ["nodes", "pods"]
-  verbs: ["get", "list"]
+    - apiGroups: [""]
+      resources: [namespaces, pods, nodes]
+      verbs: [get, list]
+    - apiGroups: [extensions, networking.k8s.io]
+      resources: [ingresses]
+      verbs: [get, list]
+    - apiGroups: [traefik.io]
+      resources: [ingressroutes]
+      verbs: [get, list]
+    - apiGroups: [metrics.k8s.io]
+      resources: [nodes, pods]
+      verbs: [get, list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -43,64 +49,116 @@ data:
   kubernetes.yaml: |
     mode: cluster
   settings.yaml: |
-    title: Homelab Cluster
-    theme: dark
-    color: slate
+    layout:
+      Infrastructure:
+        style: row
+        columns: 4
+      Kubernetes:
+        style: row
+        columns: 4
+      Apps:
+        style: row
+        columns: 4
   widgets.yaml: |
     - glances:
         url: http://192.168.88.43:61208
         version: 4
+        cpu: true
+        mem: true
         cputemp: true
-        uptime: false
-    - kubernetes:
-        cluster:
-          show: true
-          cpu: true
-          memory: true
-          showLabel: true
-          label: "homelab"
-        nodes:
-          show: true
-          cpu: true
-          memory: true
-          showLabel: true
+        uptime: true
+        units: metric
     - search:
         provider: google
         target: _blank
   services.yaml: |
-    - Cluster Apps:
-        - Homepage:
-            icon: homepage.png
-            href: http://homepage.home.arpa
-            description: Homelab Dashboard
+    - Infrastructure:
         - Proxmox:
-            icon: proxmox.png
+            icon: proxmox
             href: https://192.168.88.43:8006
-            description: Hypervisor
-            widget:
-              type: proxmox
-              url: https://192.168.88.43:8006
-              username: homepage@pve!homepage
-              password: "{{HOMEPAGE_VAR_PROXMOX_SECRET}}"
-              fields: ["vms"]
+            ping: 192.168.88.43
+        - NAS:
+            icon: qnap
+            href: http://192.168.88.21:8080
+            ping: 192.168.88.21
+        - MikroTik:
+            icon: mikrotik
+            href: http://192.168.88.1
+            ping: 192.168.88.1
+
+    - Kubernetes:
+        - Traefik:
+            icon: traefik
+            href: http://192.168.88.100
+            siteMonitor: http://homepage.home.arpa
+
+    - Apps:
+        - Jellyfin:
+            icon: jellyfin
+            href: http://jellyfin.home.arpa
+            siteMonitor: http://192.168.88.123:30096/health
+        - Vaultwarden:
+            icon: vaultwarden
+            href: https://vault.home.arpa
+            siteMonitor: http://vaultwarden.vaultwarden.svc.cluster.local./alive
         - Speedtest Tracker:
-            icon: speedtest-tracker.png
+            icon: speedtest-tracker
             href: http://speedtest.home.arpa
-            description: ISP Speed History
+            siteMonitor: http://speedtest-tracker.speedtest-tracker.svc.cluster.local.
+        - Uptime Kuma:
+            icon: uptime-kuma
+            href: http://kuma.home.arpa
+
+    - Status:
+        - Monitors:
+            icon: uptime-kuma
+            href: http://kuma.home.arpa
+            widget:
+              type: uptimekuma
+              url: http://uptime-kuma.uptime-kuma.svc.cluster.local.:3001
+              slug: homelab
+        - Internet:
+            icon: speedtest-tracker
+            href: http://speedtest.home.arpa
             widget:
               type: speedtest
               url: http://speedtest-tracker.speedtest-tracker.svc.cluster.local.
               version: 2
               key: "{{HOMEPAGE_VAR_SPEEDTEST_KEY}}"
               bitratePrecision: 1
-        - Uptime Kuma:
-            icon: uptime-kuma.png
-            href: http://kuma.home.arpa
-            description: Service status
+        - Proxmox:
+            icon: proxmox
+            href: https://192.168.88.43:8006
             widget:
-              type: uptimekuma
-              url: http://uptime-kuma.uptime-kuma.svc.cluster.local.:3001
-              slug: homelab
+              type: proxmox
+              url: https://192.168.88.43:8006
+              username: homepage@pve!homepage
+              password: "{{HOMEPAGE_VAR_PROXMOX_SECRET}}"
+              fields: ["vms", "resources.cpu", "resources.mem"]
+#        - Host CPU:
+#            icon: mdi-cpu-64-bit
+#            widget:
+#              type: glances
+#              url: http://192.168.88.43:61208
+#              version: 4
+#              metric: cpu
+#              chart: true
+#        - Host RAM:
+#            icon: mdi-memory
+#            widget:
+#              type: glances
+#              url: http://192.168.88.43:61208
+#              version: 4
+#              metric: memory
+#              chart: true
+#        - Host Temperature:
+#            icon: mdi-thermometer
+#            widget:
+#              type: glances
+#              url: http://192.168.88.43:61208
+#              version: 4
+#              metric: sensor:Package id 0
+#              chart: true
   bookmarks.yaml: |
     - Reference:
         - Kubernetes Docs:
@@ -203,3 +261,4 @@ spec:
                 name: homepage
                 port:
                   number: 3000
+
