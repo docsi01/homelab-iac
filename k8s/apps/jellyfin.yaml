@@ -59,6 +59,7 @@ spec:
             limits:
               memory: 3Gi
               nvidia.com/gpu: 1
+              ephemeral-storage: 34Gi
           readinessProbe:
             httpGet:
               path: /health
@@ -78,19 +79,26 @@ spec:
             - name: media
               mountPath: /media
               readOnly: true
+            - name: downloads
+              mountPath: /downloads
+              readOnly: true
       volumes:
         - name: config
           hostPath:
             path: /var/lib/jellyfin/config
             type: DirectoryOrCreate
         - name: cache
-          hostPath:
-            path: /var/lib/jellyfin/cache
-            type: DirectoryOrCreate
+          emptyDir:
+            sizeLimit: 30Gi
         - name: media
           nfs:
             server: 192.168.88.21
             path: /jellyfin
+            readOnly: true
+        - name: downloads
+          nfs:
+            server: 192.168.88.21
+            path: /Download
             readOnly: true
 ---
 apiVersion: v1
