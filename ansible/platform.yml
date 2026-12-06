@@ -27,6 +27,7 @@
         - { name: traefik, url: "https://traefik.github.io/charts" }
         - { name: nfs-subdir, url: "https://kubernetes-sigs.github.io/nfs-subdir-external-provisioner/" }
         - { name: nvdp, url: "https://nvidia.github.io/k8s-device-plugin" }
+        - { name: jetstack, url: "https://charts.jetstack.io" }
       changed_when: false
 
     - name: Update helm repositories
@@ -77,3 +78,16 @@
         -f /opt/platform/nvdp-values.yaml
         --kubeconfig /etc/kubernetes/admin.conf
         --wait --timeout 5m
+        
+    - name: cert-manager
+      ansible.builtin.command: >
+        helm upgrade --install cert-manager jetstack/cert-manager
+        -n cert-manager --create-namespace --set crds.enabled=true
+        --wait --timeout 5m
+
+    - name: Local CA issuers
+      ansible.builtin.command: kubectl apply -f /opt/platform/cert-issuers.yaml
+      register: issuers
+      until: issuers.rc == 0
+      retries: 12
+      delay: 10

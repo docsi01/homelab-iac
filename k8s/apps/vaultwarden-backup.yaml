@@ -1,0 +1,56 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vaultwarden-backup
+  namespace: vaultwarden
+spec:
+  schedule: "45 3 * * *"
+  timeZone: Europe/Budapest
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            kubernetes.io/hostname: k8s-w-1
+          containers:
+            - name: backup
+              image: keinos/sqlite3:latest
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  STAMP=$(date +%Y%m%d-%H%M%S)
+                  DEST=/backup/vaultwarden
+                  mkdir -p "$DEST" /tmp/snap
+                  # consistent copy of the live database (safe while Vaultwarden is running)
+                  sqlite3 /data/db.sqlite3 ".backup '/tmp/snap/db.sqlite3'"
+                  # keys, attachments, sends and config sit next to the database
+                  for f in rsa_key.pem rsa_key.pub.pem config.json; do
+                    [ -e "/data/$f" ] && cp "/data/$f" /tmp/snap/ || true
+                  done
+                  for d in attachments sends; do
+                    [ -d "/data/$d" ] && cp -r "/data/$d" /tmp/snap/ || true
+                  done
+                  tar czf "$DEST/vaultwarden-$STAMP.tar.gz" -C /tmp/snap .
+                  # keep the newest 14
+                  ls -1t "$DEST"/vaultwarden-*.tar.gz | tail -n +15 | xargs -r rm -f
+                  ls -lh "$DEST" | tail -5
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: data
+              hostPath:
+                path: /var/lib/vaultwarden
+                type: Directory
+            - name: backup
+              nfs:
+                server: 192.168.88.21
+                path: /Pve-x299/backups

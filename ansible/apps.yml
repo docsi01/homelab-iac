@@ -14,7 +14,7 @@
 
     - name: Apply Uptime Kuma, Speedtest Tracker, Homepage
       ansible.builtin.command: "kubectl apply -f /opt/apps/{{ item }}.yaml"
-      loop: [uptime-kuma, speedtest-tracker, homepage, jellyfin]
+      loop: [uptime-kuma, speedtest-tracker, homepage, jellyfin, vaultwarden]
 
     - name: Look up the etcd image this cluster runs
       ansible.builtin.command: >
