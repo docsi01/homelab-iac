@@ -16,8 +16,8 @@ Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform serv
 | Node setup | Ansible (`site.yml`) | Kernel settings, containerd, kubeadm/kubelet/kubectl, `nfs-common`, QEMU guest agent |
 | Cluster bootstrap | Ansible (`bootstrap.yml`) | `kubeadm init`, flannel CNI, worker join, node labels and taints |
 | GPU node | Ansible (`gpu.yml`) | NVIDIA driver (580 branch) and container toolkit on the GPU worker, containerd `nvidia` runtime |
-| Platform services | Ansible + Helm (`platform.yml`) | MetalLB, Traefik ingress, NFS dynamic provisioner, NVIDIA device plugin |
-| Applications | Ansible + kubectl (`apps.yml`) | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, etcd backup job |
+| Platform services | Ansible + Helm (`platform.yml`) | MetalLB, Traefik ingress, NFS dynamic provisioner, NVIDIA device plugin, cert-manager with a local CA |
+| Applications | Ansible + kubectl (`apps.yml`) | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, Vaultwarden, backup jobs |
 
 ## Environment
 
@@ -60,13 +60,13 @@ homelab-iac/
 │   ├── site.yml           # base role on all nodes
 │   ├── bootstrap.yml      # kubeadm init / join / labels / taints
 │   ├── gpu.yml            # NVIDIA driver + container toolkit on the gpu group
-│   ├── platform.yml       # MetalLB, Traefik, NFS provisioner, NVIDIA device plugin
+│   ├── platform.yml       # MetalLB, Traefik, NFS provisioner, NVIDIA device plugin, cert-manager
 │   ├── apps.yml           # applications
 │   └── roles/
 │       ├── base/          # tasks, handlers, defaults
 │       └── nvidia/        # GPU driver and container runtime
 ├── k8s/
-│   ├── platform/          # MetalLB pool, Traefik, NFS and NVIDIA device plugin Helm values
+│   ├── platform/          # MetalLB pool, Traefik, NFS, NVIDIA device plugin values, cert-manager issuers
 │   ├── apps/              # application manifests
 │   └── archive/           # manifests no longer deployed
 └── README.md
@@ -136,7 +136,7 @@ and a read-only export of the media share (`/jellyfin`, folders `Movies` and `Se
    ansible-playbook bootstrap.yml    # kubeadm init, join, labels, taints
    ansible-playbook gpu.yml          # NVIDIA driver + container toolkit (reboots the GPU node once)
    kubectl label node k8s-w-3 gpu=nvidia
-   ansible-playbook platform.yml     # MetalLB, Traefik, NFS provisioner, NVIDIA device plugin
+   ansible-playbook platform.yml     # MetalLB, Traefik, NFS provisioner, NVIDIA device plugin, cert-manager
    ```
    `bootstrap.yml` copies the admin kubeconfig to `~/.kube/homelab-config` (outside the repo):
    ```bash
@@ -166,6 +166,11 @@ and a read-only export of the media share (`/jellyfin`, folders `Movies` and `Se
    ```bash
    ansible-playbook apps.yml
    ```
+   Vaultwarden needs a one-time setup: its web vault only works over HTTPS (or `localhost`).
+   Trust the local CA on your devices (see *Local CA and HTTPS*), open `https://vault.home.arpa`,
+   create your account, then set `SIGNUPS_ALLOWED` to `"false"` in `k8s/apps/vaultwarden.yaml`
+   and re-apply it.
+
    Then finish in the web UIs: create the Uptime Kuma admin user, monitors and a status page
    with the slug `homelab`, and create a Speedtest Tracker API token with the *Read Results*
    ability for Homepage.
@@ -177,11 +182,29 @@ and a read-only export of the media share (`/jellyfin`, folders `Movies` and `Se
 | Homepage | `http://homepage.home.arpa` | Dashboard with Proxmox, Speedtest and Uptime Kuma widgets |
 | Uptime Kuma | `http://kuma.home.arpa` | Status page `homelab` feeds the Homepage widget. Data on local disk of `k8s-w-1` |
 | Speedtest Tracker | NodePort `30088` | Data on local disk of `k8s-w-2` |
+| Vaultwarden | `https://vault.home.arpa` | Password and API key vault. Data on local disk of `k8s-w-1`, TLS from the local CA. Signups disabled after the first account |
 | Jellyfin | `http://jellyfin.home.arpa`, NodePort `30096` | Runs on `k8s-w-3` with NVENC hardware transcoding. Media mounted read-only from the NAS; config on local disk |
 | etcd backup | CronJob `backups/etcd-backup` | Nightly 03:30 snapshot to the NAS, newest 14 kept |
+| Vaultwarden backup | CronJob `vaultwarden/vaultwarden-backup` | Nightly 03:45 SQLite snapshot plus keys and attachments to the NAS, newest 14 kept |
 
 `*.home.arpa` names resolve through a static DNS entry on the MikroTik that points to the
 Traefik address `192.168.88.100`.
+
+## Local CA and HTTPS
+
+cert-manager runs a self-signed CA (`k8s/platform/cert-issuers.yaml`: issuer `selfsigned`, CA
+certificate `homelab-ca`, issuer `homelab-ca`). An Ingress gets a certificate by adding the
+annotation `cert-manager.io/cluster-issuer: homelab-ca` and a `tls:` block with a `secretName`;
+cert-manager issues and renews the certificate on its own.
+
+Browsers and phones only trust it after the CA certificate is installed once per device:
+
+```bash
+kubectl -n cert-manager get secret homelab-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > homelab-ca.crt
+```
+
+A rebuild creates a **new CA**, so the certificate has to be trusted again on every device. The CA
+private key exists only in the cluster Secret and must never be committed or shared.
 
 ## Backups
 
@@ -191,11 +214,23 @@ Traefik address `192.168.88.100`.
   kubectl -n backups logs job/etcd-test --all-containers
   ```
   A snapshot contains every Secret in the cluster, so the folder must stay private.
+- **Vaultwarden:** nightly snapshot (consistent SQLite `.backup`, RSA keys, attachments, config) to
+  `/Pve-x299/backups/vaultwarden`. Test it with:
+  ```bash
+  kubectl -n vaultwarden create job --from=cronjob/vaultwarden-backup vw-test
+  kubectl -n vaultwarden logs job/vw-test -f
+  ```
+  To restore, scale the deployment to 0, unpack the archive into `/var/lib/vaultwarden` on
+  `k8s-w-1`, scale back to 1. An encrypted `.json` export from the web vault kept off the
+  cluster is a good second copy.
 - **VMs:** Proxmox backup jobs to the NAS (storage `qnap-backup`).
 
 ## Secrets
 
 Nothing secret is stored in this repository.
+
+- API keys and passwords live in Vaultwarden, never in the repository or in chat.
+- The local CA private key is only in the cluster Secret `cert-manager/homelab-ca`.
 
 - The Proxmox API token comes from the `PROXMOX_VE_API_TOKEN` environment variable. On a
   Windows workstation it can be kept encrypted with DPAPI and loaded on demand.
@@ -232,6 +267,8 @@ Nothing secret is stored in this repository.
 - **Local-disk apps:** SQLite-based apps (Uptime Kuma, Speedtest Tracker) keep data in
   `hostPath` volumes, so they are pinned to one node with `nodeSelector` and use
   `strategy: Recreate`. SQLite does not belong on NFS.
+- **Secure context:** the Vaultwarden web vault and the Bitwarden clients need HTTPS. Plain HTTP
+  only works on `localhost`, for example through `kubectl port-forward`.
 - **GPU driver branch:** the Quadro P2200 is a Pascal card. Driver branch 580 is the last one that
   supports it, so the `nvidia` role pins `nvidia-headless-580` and the matching utils/encode/decode
   libraries. The card has no AV1 support.
