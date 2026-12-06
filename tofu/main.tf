@@ -15,6 +15,7 @@ resource "proxmox_virtual_environment_vm" "node" {
   tags            = ["iac", each.value.role]
   on_boot         = true
   stop_on_destroy = true
+  machine         = each.value.gpu ? "q35" : "pc"
 
   cpu {
     cores = each.value.cores
@@ -23,6 +24,11 @@ resource "proxmox_virtual_environment_vm" "node" {
 
   memory {
     dedicated = each.value.memory
+  }
+
+  startup {
+    order    = each.value.role == "control-plane" ? 1 : 2
+    up_delay = each.value.role == "control-plane" ? 30 : 10
   }
 
   agent {
@@ -56,6 +62,16 @@ resource "proxmox_virtual_environment_vm" "node" {
     user_account {
       username = "docsi"
       keys     = [var.ssh_public_key]
+    }
+  }
+
+  dynamic "hostpci" {
+    for_each = each.value.gpu ? [1] : []
+    content {
+      device  = "hostpci0"
+      mapping = "p2200"
+      pcie    = true
+      rombar  = true
     }
   }
 }

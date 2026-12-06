@@ -20,3 +20,6 @@ all:
       children:
         control_plane:
         workers:
+    gpu:
+      hosts:
+        k8s-w-3:

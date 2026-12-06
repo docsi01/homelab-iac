@@ -1,0 +1,16 @@
+runtimeClassName: nvidia
+affinity: null
+nodeSelector:
+  gpu: nvidia
+tolerations:
+  - key: workload
+    operator: Equal
+    value: pdf
+    effect: NoSchedule
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
+nfd:
+  enabled: false
+gfd:
+  enabled: false

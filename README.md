@@ -15,12 +15,13 @@ Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform serv
 | Virtual machines | OpenTofu + `bpg/proxmox` provider | Downloads the Ubuntu 24.04 cloud image and creates every VM from a single node map, with cloud-init (user, SSH key, static IP) |
 | Node setup | Ansible (`site.yml`) | Kernel settings, containerd, kubeadm/kubelet/kubectl, `nfs-common`, QEMU guest agent |
 | Cluster bootstrap | Ansible (`bootstrap.yml`) | `kubeadm init`, flannel CNI, worker join, node labels and taints |
-| Platform services | Ansible + Helm (`platform.yml`) | MetalLB, Traefik ingress, NFS dynamic provisioner |
-| Applications | Ansible + kubectl (`apps.yml`) | Homepage, Uptime Kuma, Speedtest Tracker, etcd backup job |
+| GPU node | Ansible (`gpu.yml`) | NVIDIA driver (580 branch) and container toolkit on the GPU worker, containerd `nvidia` runtime |
+| Platform services | Ansible + Helm (`platform.yml`) | MetalLB, Traefik ingress, NFS dynamic provisioner, NVIDIA device plugin |
+| Applications | Ansible + kubectl (`apps.yml`) | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, etcd backup job |
 
 ## Environment
 
-- **Host:** Intel i9-10900X, 64 GB RAM, Proxmox VE 9
+- **Host:** Intel i9-10900X, 64 GB RAM, Proxmox VE 9, NVIDIA Quadro P2200 (passed through to `k8s-w-3`)
 - **Storage:** `local-lvm` for VM disks; QNAP NAS (`192.168.88.21`) over NFS for backups and persistent volumes
 - **Router:** MikroTik (`192.168.88.1`), LAN `192.168.88.0/24`
 - **Kubernetes:** kubeadm 1.32, containerd, flannel, MetalLB (L2), Traefik
@@ -39,7 +40,7 @@ Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform serv
 | `k8s-cp-1` | control plane | `192.168.88.120` | 2 | 4 GB | 40 GB |
 | `k8s-w-1` | worker | `192.168.88.121` | 2 | 4 GB | 40 GB |
 | `k8s-w-2` | worker | `192.168.88.122` | 2 | 4 GB | 40 GB |
-| `k8s-w-3` | worker (`workload=pdf`, tainted `workload=pdf:NoSchedule`) | `192.168.88.123` | 4 | 8 GB | 60 GB |
+| `k8s-w-3` | GPU worker (`workload=pdf`, `gpu=nvidia`, tainted `workload=pdf:NoSchedule`) | `192.168.88.123` | 4 | 8 GB | 60 GB |
 
 Node sizes live in `tofu/nodes.tf`. The Ansible inventory is `ansible/inventory.yml`.
 
@@ -50,7 +51,7 @@ homelab-iac/
 ├── tofu/                  # OpenTofu: image download + VMs
 │   ├── providers.tf
 │   ├── variables.tf
-│   ├── nodes.tf           # the node map (name, VM ID, IP, size, role)
+│   ├── nodes.tf           # the node map (name, VM ID, IP, size, role, gpu)
 │   ├── main.tf
 │   └── outputs.tf
 ├── ansible/
@@ -58,11 +59,14 @@ homelab-iac/
 │   ├── inventory.yml
 │   ├── site.yml           # base role on all nodes
 │   ├── bootstrap.yml      # kubeadm init / join / labels / taints
-│   ├── platform.yml       # MetalLB, Traefik, NFS provisioner
+│   ├── gpu.yml            # NVIDIA driver + container toolkit on the gpu group
+│   ├── platform.yml       # MetalLB, Traefik, NFS provisioner, NVIDIA device plugin
 │   ├── apps.yml           # applications
-│   └── roles/base/        # tasks, handlers, defaults
+│   └── roles/
+│       ├── base/          # tasks, handlers, defaults
+│       └── nvidia/        # GPU driver and container runtime
 ├── k8s/
-│   ├── platform/          # MetalLB pool, Traefik and NFS Helm values
+│   ├── platform/          # MetalLB pool, Traefik, NFS and NVIDIA device plugin Helm values
 │   ├── apps/              # application manifests
 │   └── archive/           # manifests no longer deployed
 └── README.md
@@ -93,8 +97,25 @@ homelab-iac/
    pveum role add TofuNet -privs "Sys.AccessNetwork"
    pveum aclmod /nodes/<node-name> -user tofu@pve -role TofuNet
    ```
+4. Allow OpenTofu to change VM settings such as the startup order and the GPU mapping
+   (`Sys.Modify` on `/`):
+   ```bash
+   pveum role add TofuSys -privs "Sys.Modify"
+   pveum aclmod / -user tofu@pve -role TofuSys
+   ```
+5. GPU passthrough. Enable IOMMU in BIOS and on the kernel command line, bind both GPU functions
+   to `vfio-pci`, and create a PCI resource mapping. The API refuses raw `hostpci` devices for
+   non-root users, so the VM refers to the mapping by name:
+   ```bash
+   echo "options vfio-pci ids=10de:1c31,10de:10f1" > /etc/modprobe.d/vfio.conf
+   update-initramfs -u -k all    # reboot afterwards
+   pvesh create /cluster/mapping/pci --id p2200 \
+     --map node=<node-name>,path=0000:65:00,id=10de:1c31,subsystem-id=103c:131b,iommugroup=1
+   ```
+   Check the PCI address and IDs with `lspci -nn | grep -i nvidia` first; they differ per machine.
 
-**NAS:** an NFS export (`/Pve-x299`) open to `192.168.88.0/24` with the folders `k8s` and `backups`.
+**NAS:** an NFS export (`/Pve-x299`) open to `192.168.88.0/24` with the folders `k8s` and `backups`,
+and a read-only export of the media share (`/jellyfin`, folders `Movies` and `Series`) for the same range.
 
 ## Rebuilding the lab
 
@@ -113,7 +134,9 @@ homelab-iac/
    ansible all -m ping
    ansible-playbook site.yml         # base role on every node
    ansible-playbook bootstrap.yml    # kubeadm init, join, labels, taints
-   ansible-playbook platform.yml     # MetalLB, Traefik, NFS provisioner
+   ansible-playbook gpu.yml          # NVIDIA driver + container toolkit (reboots the GPU node once)
+   kubectl label node k8s-w-3 gpu=nvidia
+   ansible-playbook platform.yml     # MetalLB, Traefik, NFS provisioner, NVIDIA device plugin
    ```
    `bootstrap.yml` copies the admin kubeconfig to `~/.kube/homelab-config` (outside the repo):
    ```bash
@@ -154,6 +177,7 @@ homelab-iac/
 | Homepage | `http://homepage.home.arpa` | Dashboard with Proxmox, Speedtest and Uptime Kuma widgets |
 | Uptime Kuma | `http://kuma.home.arpa` | Status page `homelab` feeds the Homepage widget. Data on local disk of `k8s-w-1` |
 | Speedtest Tracker | NodePort `30088` | Data on local disk of `k8s-w-2` |
+| Jellyfin | `http://jellyfin.home.arpa`, NodePort `30096` | Runs on `k8s-w-3` with NVENC hardware transcoding. Media mounted read-only from the NAS; config on local disk |
 | etcd backup | CronJob `backups/etcd-backup` | Nightly 03:30 snapshot to the NAS, newest 14 kept |
 
 `*.home.arpa` names resolve through a static DNS entry on the MikroTik that points to the
@@ -208,6 +232,17 @@ Nothing secret is stored in this repository.
 - **Local-disk apps:** SQLite-based apps (Uptime Kuma, Speedtest Tracker) keep data in
   `hostPath` volumes, so they are pinned to one node with `nodeSelector` and use
   `strategy: Recreate`. SQLite does not belong on NFS.
+- **GPU driver branch:** the Quadro P2200 is a Pascal card. Driver branch 580 is the last one that
+  supports it, so the `nvidia` role pins `nvidia-headless-580` and the matching utils/encode/decode
+  libraries. The card has no AV1 support.
+- **GPU passthrough:** the VM needs `machine = q35` and `pcie = true`, and uses the PCI mapping
+  `p2200`. The host must bind both GPU functions to `vfio-pci`.
+- **containerd and the nvidia runtime:** `nvidia-ctk runtime configure` writes a drop-in file
+  (`/etc/containerd/conf.d/99-nvidia.toml`) instead of editing `config.toml`, so check the merged
+  result with `containerd config dump | grep nvidia`.
+- **Helm as root:** `sudo helm` has no kubeconfig; pass `--kubeconfig /etc/kubernetes/admin.conf`.
+- **Jellyfin transcoding:** after the first start, enable NVENC under Dashboard, Playback,
+  Transcoding. Pods that fetch metadata need the DNS fix below (`ndots: 1`) or the MikroTik regexp.
 - **Single Proxmox host:** the control plane is one VM, so a rebuild fixes recovery time but not
   availability. Extra control-plane VMs would protect against VM and upgrade problems, not
   against failure of the Proxmox host.

@@ -1,0 +1,5 @@
+- name: NVIDIA driver and container runtime on GPU nodes
+  hosts: gpu
+  become: true
+  roles:
+    - nvidia

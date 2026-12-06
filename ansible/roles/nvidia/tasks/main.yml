@@ -1,0 +1,70 @@
+# Pascal cards (P2200) are supported up to the 580 driver branch; 590+ drops them.
+- name: Install the NVIDIA 580 driver and video libraries
+  ansible.builtin.apt:
+    name:
+      - "linux-headers-{{ ansible_kernel }}"
+      - nvidia-headless-580
+      - nvidia-utils-580
+      - libnvidia-encode-580
+      - libnvidia-decode-580
+    state: present
+    update_cache: true
+  register: nvidia_driver
+
+- name: Reboot when the driver was just installed
+  ansible.builtin.reboot:
+    reboot_timeout: 600
+  when: nvidia_driver.changed
+
+- name: Check that the GPU answers
+  ansible.builtin.command: nvidia-smi -L
+  register: smi
+  changed_when: false
+
+- name: Show the GPU
+  ansible.builtin.debug:
+    var: smi.stdout_lines
+
+# NVIDIA Container Toolkit
+- name: Add the NVIDIA container toolkit repository
+  ansible.builtin.shell: |
+    set -o pipefail
+    curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey \
+      | gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+    curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
+      | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
+      > /etc/apt/sources.list.d/nvidia-container-toolkit.list
+  args:
+    executable: /bin/bash
+    creates: /etc/apt/sources.list.d/nvidia-container-toolkit.list
+
+- name: Install the NVIDIA container toolkit
+  ansible.builtin.apt:
+    name: nvidia-container-toolkit
+    state: present
+    update_cache: true
+
+- name: Is the nvidia runtime already registered with containerd?
+  ansible.builtin.shell: containerd config dump | grep -q nvidia
+  register: has_nvidia
+  failed_when: false
+  changed_when: false
+
+- name: Register the nvidia runtime with containerd
+  ansible.builtin.command: nvidia-ctk runtime configure --runtime=containerd
+  when: has_nvidia.rc != 0
+
+- name: Restart containerd
+  ansible.builtin.systemd:
+    name: containerd
+    state: restarted
+  when: has_nvidia.rc != 0
+
+- name: Show the nvidia runtime entries (merged containerd config)
+  ansible.builtin.shell: containerd config dump | grep -n nvidia
+  register: ctd
+  changed_when: false
+
+- name: Print them
+  ansible.builtin.debug:
+    var: ctd.stdout_lines

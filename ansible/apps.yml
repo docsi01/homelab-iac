@@ -12,9 +12,9 @@
         dest: /opt/apps/
         mode: "0644"
 
-    - name: Apply Uptime Kuma, Speedtest Tracker, Homepage and the PDF parser
+    - name: Apply Uptime Kuma, Speedtest Tracker, Homepage
       ansible.builtin.command: "kubectl apply -f /opt/apps/{{ item }}.yaml"
-      loop: [uptime-kuma, speedtest-tracker, homepage]
+      loop: [uptime-kuma, speedtest-tracker, homepage, jellyfin]
 
     - name: Look up the etcd image this cluster runs
       ansible.builtin.command: >
