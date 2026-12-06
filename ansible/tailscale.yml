@@ -1,0 +1,5 @@
+- name: Tailscale subnet router
+  hosts: tailscale_router
+  become: true
+  roles:
+    - tailscale

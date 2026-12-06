@@ -15,6 +15,7 @@ Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform serv
 | Virtual machines | OpenTofu + `bpg/proxmox` provider | Downloads the Ubuntu 24.04 cloud image and creates every VM from a single node map, with cloud-init (user, SSH key, static IP) |
 | Node setup | Ansible (`site.yml`) | Kernel settings, containerd, kubeadm/kubelet/kubectl, `nfs-common`, QEMU guest agent |
 | Cluster bootstrap | Ansible (`bootstrap.yml`) | `kubeadm init`, flannel CNI, worker join, node labels and taints |
+| Remote access | Ansible (`tailscale.yml`) | Tailscale subnet router on the control plane, advertising the LAN to my other devices |
 | GPU node | Ansible (`gpu.yml`) | NVIDIA driver (580 branch) and container toolkit on the GPU worker, containerd `nvidia` runtime |
 | Platform services | Ansible + Helm (`platform.yml`) | MetalLB, Traefik ingress, NFS dynamic provisioner, NVIDIA device plugin, cert-manager with a local CA |
 | Applications | Ansible + kubectl (`apps.yml`) | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, Vaultwarden, backup jobs |
@@ -60,11 +61,13 @@ homelab-iac/
 │   ├── site.yml           # base role on all nodes
 │   ├── bootstrap.yml      # kubeadm init / join / labels / taints
 │   ├── gpu.yml            # NVIDIA driver + container toolkit on the gpu group
+│   ├── tailscale.yml      # Tailscale subnet router
 │   ├── platform.yml       # MetalLB, Traefik, NFS provisioner, NVIDIA device plugin, cert-manager
 │   ├── apps.yml           # applications
 │   └── roles/
 │       ├── base/          # tasks, handlers, defaults
-│       └── nvidia/        # GPU driver and container runtime
+│       ├── nvidia/        # GPU driver and container runtime
+│       └── tailscale/     # Tailscale install, forwarding, route settings
 ├── k8s/
 │   ├── platform/          # MetalLB pool, Traefik, NFS, NVIDIA device plugin values, cert-manager issuers
 │   ├── apps/              # application manifests
@@ -175,11 +178,34 @@ and a read-only export of the media share (`/jellyfin`, folders `Movies` and `Se
    with the slug `homelab`, and create a Speedtest Tracker API token with the *Read Results*
    ability for Homepage.
 
+## Remote access (Tailscale)
+
+`k8s-cp-1` is a Tailscale subnet router for `192.168.88.0/24`, so phones and laptops on the
+tailnet reach Jellyfin, Vaultwarden and the rest without opening any port on the router.
+
+```bash
+ansible-playbook tailscale.yml
+```
+
+- First login after a rebuild is manual: run the `tailscale up` command the playbook prints, or
+  give the playbook a one-time auth key through the environment (never stored in the repo):
+  ```bash
+  read -rs -p "Tailscale auth key: " TS_AUTHKEY; echo
+  export TS_AUTHKEY; ansible-playbook tailscale.yml; unset TS_AUTHKEY
+  ```
+- In the Tailscale admin console, approve the `192.168.88.0/24` route and disable key expiry for
+  the machine.
+- `--accept-dns=false` keeps Tailscale from taking over DNS on a cluster node.
+- Optional: add split DNS for `home.arpa` pointing at the MikroTik (`192.168.88.1`) so the
+  `*.home.arpa` names work remotely.
+- Jellyfin needs *Allow remote connections to this server* (Dashboard, Networking), otherwise it
+  rejects traffic that arrives through the tunnel.
+
 ## Applications
 
 | App | Address | Notes |
 |---|---|---|
-| Homepage | `http://homepage.home.arpa` | Dashboard with Proxmox, Speedtest and Uptime Kuma widgets |
+| Homepage | `http://homepage.home.arpa` | Dashboard with groups for infrastructure, Kubernetes, apps and host status (Proxmox, Speedtest, Uptime Kuma and Glances widgets) |
 | Uptime Kuma | `http://kuma.home.arpa` | Status page `homelab` feeds the Homepage widget. Data on local disk of `k8s-w-1` |
 | Speedtest Tracker | NodePort `30088` | Data on local disk of `k8s-w-2` |
 | Vaultwarden | `https://vault.home.arpa` | Password and API key vault. Data on local disk of `k8s-w-1`, TLS from the local CA. Signups disabled after the first account |
@@ -267,6 +293,12 @@ Nothing secret is stored in this repository.
 - **Local-disk apps:** SQLite-based apps (Uptime Kuma, Speedtest Tracker) keep data in
   `hostPath` volumes, so they are pinned to one node with `nodeSelector` and use
   `strategy: Recreate`. SQLite does not belong on NFS.
+- **Homepage and Glances:** Glances runs on the Proxmox host (`:61208`). Each Glances tile needs a
+  `metric` (for example `sensor:Package id 0`, `fs:/`, `network:vmbr0`); list the real names with
+  `curl http://<host>:61208/api/4/sensors`. Config only reaches the pod after a restart because an init
+  container copies it from the ConfigMap.
+- **Traefik tile 404:** Traefik answers 404 for requests without a hostname, so monitor a real
+  route (`http://homepage.home.arpa`) instead of the bare IP.
 - **Secure context:** the Vaultwarden web vault and the Bitwarden clients need HTTPS. Plain HTTP
   only works on `localhost`, for example through `kubectl port-forward`.
 - **GPU driver branch:** the Quadro P2200 is a Pascal card. Driver branch 580 is the last one that

@@ -23,3 +23,6 @@ all:
     gpu:
       hosts:
         k8s-w-3:
+    tailscale_router:
+      hosts:
+        k8s-cp-1:
