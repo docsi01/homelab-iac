@@ -58,6 +58,10 @@ spec:
           hostPath:
             path: /var/lib/uptime-kuma
             type: DirectoryOrCreate
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
 ---
 apiVersion: v1
 kind: Service

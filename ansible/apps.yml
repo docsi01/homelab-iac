@@ -14,7 +14,7 @@
 
     - name: Apply Uptime Kuma, Speedtest Tracker, Homepage
       ansible.builtin.command: "kubectl apply -f /opt/apps/{{ item }}.yaml"
-      loop: [uptime-kuma, speedtest-tracker, homepage, jellyfin, vaultwarden]
+      loop: [uptime-kuma, speedtest-tracker, homepage, jellyfin, vaultwarden, homelab-bot]
 
     - name: Look up the etcd image this cluster runs
       ansible.builtin.command: >
@@ -27,3 +27,14 @@
       ansible.builtin.shell: >
         sed "s|ETCD_IMAGE|{{ etcd_image.stdout }}|" /opt/apps/etcd-backup.yaml
         | kubectl apply -f -
+
+    - name: Copy the bot code to the control plane
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../bot/bot.py"
+        dest: /opt/apps/bot.py
+        mode: "0644"
+
+    - name: Bot code ConfigMap
+      ansible.builtin.shell: >
+        kubectl -n homelab-bot create configmap bot-code
+        --from-file=bot.py=/opt/apps/bot.py --dry-run=client -o yaml | kubectl apply -f -
