@@ -44,6 +44,17 @@ resource "proxmox_virtual_environment_vm" "node" {
     size         = each.value.disk
   }
 
+  dynamic "disk" {
+    for_each = each.value.scratch_gb > 0 ? [1] : []
+    content {
+      datastore_id = "hdd"
+      interface    = "virtio1"
+      size         = each.value.scratch_gb
+      file_format  = "raw"
+      discard      = "on"
+    }
+  }
+  
   network_device {
     bridge = "vmbr0"
   }

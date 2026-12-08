@@ -1,0 +1,6 @@
+  - name: Setup scratch space
+    hosts: gpu
+    become: true
+    roles:
+      - scratch
+    

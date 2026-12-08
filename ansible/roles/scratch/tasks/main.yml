@@ -1,0 +1,26 @@
+- name: Format the scratch disk (only if it has no filesystem yet)
+  community.general.filesystem:
+    fstype: ext4
+    dev: /dev/vdb
+    opts: -L scratch
+
+- name: Mount it
+  ansible.posix.mount:
+    path: /var/lib/scratch
+    src: LABEL=scratch
+    fstype: ext4
+    opts: defaults,noatime,nofail
+    state: mounted
+
+- name: Directory for Jellyfin transcodes
+  ansible.builtin.file:
+    path: /var/lib/scratch/jellyfin-transcodes
+    state: directory
+    mode: "0777"
+
+- name: Clean old transcode files nightly
+  ansible.builtin.cron:
+    name: "clean jellyfin transcodes"
+    minute: "30"
+    hour: "4"
+    job: "find /var/lib/scratch/jellyfin-transcodes -type f -mmin +720 -delete"

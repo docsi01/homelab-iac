@@ -59,7 +59,7 @@ spec:
             limits:
               memory: 3Gi
               nvidia.com/gpu: 1
-              ephemeral-storage: 34Gi
+              ephemeral-storage: 12Gi
           readinessProbe:
             httpGet:
               path: /health
@@ -89,7 +89,7 @@ spec:
             type: DirectoryOrCreate
         - name: cache
           emptyDir:
-            sizeLimit: 30Gi
+            sizeLimit: 10Gi
         - name: media
           nfs:
             server: 192.168.88.21
