@@ -10,9 +10,8 @@ metadata:
   namespace: speedtest-tracker
 spec:
   replicas: 1
-  # Recreate: never two pods on the same SQLite database
   strategy:
-    type: Recreate
+    type: Recreate # sqlite, never let two pods run at once
   selector:
     matchLabels:
       app: speedtest-tracker
@@ -21,9 +20,8 @@ spec:
       labels:
         app: speedtest-tracker
     spec:
-      # data is a hostPath on this node, so the pod must always run here
       nodeSelector:
-        kubernetes.io/hostname: k8s-w-1
+        kubernetes.io/hostname: k8s-w-1 # data is a hostPath on w-1, moving it = empty history
       containers:
       - name: speedtest-tracker
         image: lscr.io/linuxserver/speedtest-tracker:latest

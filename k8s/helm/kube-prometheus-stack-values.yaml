@@ -1,9 +1,13 @@
+# release is "kps" in monitoring, upgrade with:
+# helm upgrade kps prometheus-community/kube-prometheus-stack --version 94.7.1 -n monitoring -f k8s/helm/kube-prometheus-stack-values.yaml --wait
+# no metrics-server, so kubectl top doesn't work (use grafana)
 prometheus:
   prometheusSpec:
     retention: 15d
     retentionSize: 15GB
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
+    # pve host runs the debian prometheus-node-exporter package (apt), not ansible-managed
     additionalScrapeConfigs:
       - job_name: proxmox-host
         static_configs:
@@ -47,7 +51,7 @@ grafana:
   sidecar:
     dashboards:
       provider:
-        allowUiUpdates: true
+        allowUiUpdates: true # ui saves can get overwritten by the configmap on a grafana restart, paste the export into dashboards/homelab-vitals.json as backup
   imageRenderer:
     enabled: true
     image:

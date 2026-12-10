@@ -15,7 +15,7 @@ PVE_USER="root"
 SSH_KEY="${HOME}/.ssh/homelab_ed25519"      # key that is allowed to log in to the Proxmox host
 KUBECONFIG="${KUBECONFIG:-$HOME/.kube/homelab-config}"
 # VM names as they appear in `qm list`. Workers first, control plane LAST.
-WORKERS=(k8s-w-4 k8s-w-3 k8s-w-2 k8s-w-1)
+WORKERS=(k8s-w-4 k8s-w-3 k8s-w-2 k8s-w-1)   # add new workers here too
 CONTROL_PLANE=(k8s-cp-1)
 VM_TIMEOUT=180                              # seconds to wait for each VM to power off
 # -----------------------------------------------------------------------------

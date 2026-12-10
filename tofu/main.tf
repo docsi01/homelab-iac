@@ -33,7 +33,7 @@ resource "proxmox_virtual_environment_vm" "node" {
 
   agent {
     enabled = true
-    timeout = "5m" # agent is installed later by Ansible; IPs are static
+    timeout = "5m" # cloud image has no guest agent until ansible installs it, without this apply hangs forever
   }
 
   disk {

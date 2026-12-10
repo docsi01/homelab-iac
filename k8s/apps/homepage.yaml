@@ -71,6 +71,7 @@ data:
     - search:
         provider: google
         target: _blank
+  # keep the trailing dot on *.svc.cluster.local. urls, otherwise the home.arpa search domain + router wildcard breaks dns
   services.yaml: |
     - Infrastructure:
         - Proxmox:
