@@ -8,6 +8,14 @@ OpenTofu  ->  creates the VMs
 Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform services and apps
 ```
 
+<!-- Screenshots live in docs/screenshots/. Each placeholder below says what to capture.
+     Before saving, blur anything private: Tailscale addresses, your public IP (Speedtest),
+     Discord server/user names and IDs, tokens, and never screenshot Vaultwarden contents. -->
+
+![Homepage dashboard](docs/screenshots/homepage.png)
+<!-- homepage.png: http://homepage.home.arpa, full page, all groups visible (Infrastructure,
+     Kubernetes, Apps, Status) with the Glances, Uptime Kuma and Speedtest widgets loaded. -->
+
 ## Stack
 
 | Layer | Tool | What it does |
@@ -50,6 +58,13 @@ Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform serv
 Node sizes live in `tofu/nodes.tf` (`disk` is the OS disk, `scratch_gb` an optional extra disk on the
 `hdd` storage). Proxmox cannot shrink a disk, so never lower `disk` below what the VM already has.
 The Ansible inventory is `ansible/inventory.yml`.
+
+![Proxmox with the cluster VMs](docs/screenshots/proxmox-vms.png)
+<!-- proxmox-vms.png: Proxmox web UI, Datacenter > node > Summary or the resource tree, showing
+     VMs 200-204 running with the iac tags, plus the host CPU/RAM graphs. -->
+
+![kubectl get nodes](docs/screenshots/kubectl-nodes.png)
+<!-- kubectl-nodes.png: WSL terminal with `kubectl get nodes -o wide`, all five nodes Ready. -->
 
 ## Repository layout
 
@@ -255,6 +270,10 @@ Log in with the `grafana-admin` Secret; read it back with
 `kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d`.
 No metrics-server is installed, so `kubectl top` does not work; use the Grafana node dashboards instead.
 
+![Grafana Homelab vitals dashboard](docs/screenshots/grafana-vitals.png)
+<!-- grafana-vitals.png: https://grafana.home.arpa/d/homelab-vitals?kiosk (kiosk hides the menus),
+     time range 6 h, full dashboard: health tiles, memory, CPU, disk and the Proxmox host row. -->
+
 ## Safe shutdown
 
 `shutdown-homelab.sh` (WSL, needs `kubectl` and SSH access as `root` to the Proxmox host with
@@ -311,6 +330,10 @@ ansible-playbook tailscale.yml
 `*.home.arpa` names resolve through a static DNS entry on the MikroTik that points to the
 Traefik address `192.168.88.100`.
 
+![Uptime Kuma status page](docs/screenshots/uptime-kuma.png)
+<!-- uptime-kuma.png: http://kuma.home.arpa/status/homelab with the Infrastructure, Kubernetes
+     and Apps groups all green. -->
+
 ## Jellyfin storage layout
 
 | Path in the pod | Where it lives | Notes |
@@ -321,6 +344,11 @@ Traefik address `192.168.88.100`.
 | `/media` and `/downloads` | NFS from the NAS, read-only | Libraries are added in the Jellyfin UI |
 
 Because the transcode disk is a separate filesystem, a full cache can no longer cause DiskPressure on the node.
+
+![Jellyfin transcoding on the GPU](docs/screenshots/jellyfin-nvenc.png)
+<!-- jellyfin-nvenc.png: Jellyfin Dashboard > Active devices while a video transcodes, showing the
+     transcode reason and hardware (NVENC); optionally next to `nvidia-smi` on k8s-w-3 listing the
+     ffmpeg process. Blur user and device names if they are personal. -->
 
 ## Alerts and the Discord bot
 
@@ -344,6 +372,14 @@ Because the transcode disk is a separate filesystem, a full cache can no longer 
   then `pip install -r bot/requirements.txt` and `python bot/bot.py` with a local `.env`. Opening
   `bot/` as the workspace in VS Code uses `bot/.venv` (see `bot/.vscode/settings.json`); a `.venv` in
   the repo root is not needed.
+
+![Discord bot /status reply](docs/screenshots/discord-status.png)
+<!-- discord-status.png: the ephemeral reply to /status (and optionally /backups) in Discord.
+     Crop to the bot's message; blur the server name, channel and your username. -->
+
+![Uptime Kuma alert in Discord](docs/screenshots/discord-alert.png)
+<!-- discord-alert.png: one Uptime Kuma down/up message pair from the test monitor. Blur the
+     server and channel names; never show the webhook URL. -->
 
 ## Local CA and HTTPS
 
