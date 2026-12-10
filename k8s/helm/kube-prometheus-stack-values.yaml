@@ -4,6 +4,11 @@ prometheus:
     retentionSize: 15GB
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
+    # Proxmox host: Debian package prometheus-node-exporter (temperatures via lm-sensors, host CPU/RAM/disk)
+    additionalScrapeConfigs:
+      - job_name: proxmox-host
+        static_configs:
+          - targets: ["192.168.88.43:9100"]
     resources:
       requests: {cpu: 200m, memory: 1Gi}
       limits: {memory: 2Gi}
@@ -40,6 +45,12 @@ grafana:
         hosts: [grafana.home.arpa]
   initChownData:
     enabled: false
+  # Dashboards from k8s/helm/dashboards/*.json (via apply.sh) can be saved in the UI too.
+  # The file stays the source of truth: export, paste into the .json, run apply.sh.
+  sidecar:
+    dashboards:
+      provider:
+        allowUiUpdates: true
 
 kubeEtcd: {enabled: false}
 kubeScheduler: {enabled: false}

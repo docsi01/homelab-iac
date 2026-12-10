@@ -33,6 +33,7 @@ resource "proxmox_virtual_environment_vm" "node" {
 
   agent {
     enabled = true
+    timeout = "5m" # agent is installed later by Ansible; IPs are static
   }
 
   disk {

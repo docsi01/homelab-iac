@@ -19,11 +19,13 @@ Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform serv
 | Remote access | Ansible (`tailscale.yml`) | Tailscale subnet router on the control plane, advertising the LAN to my other devices |
 | GPU node | Ansible (`gpu.yml`) | NVIDIA driver (580 branch) and container toolkit on the GPU worker, containerd `nvidia` runtime |
 | Platform services | Ansible + Helm (`platform.yml`) | MetalLB, Traefik ingress, NFS dynamic provisioner, NVIDIA device plugin, cert-manager with a local CA |
-| Applications | Ansible + kubectl (`apps.yml`) | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, Vaultwarden, Discord bot, backup jobs |
+| Applications | Ansible + kubectl (`apps.yml`) | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, Vaultwarden, Home Assistant, Discord bot, backup jobs |
+| Monitoring | Helm, by hand (`k8s/helm/`) | kube-prometheus-stack: Prometheus and Grafana |
+| Shutdown | Bash (`shutdown-homelab.sh`) | etcd snapshot, then workers, control plane and the Proxmox host in order |
 
 ## Environment
 
-- **Host:** Intel i9-10900X, 64 GB RAM, Proxmox VE 9, NVIDIA Quadro P2200 (passed through to `k8s-w-3`)
+- **Host:** Intel i9-10900X, 64 GB RAM, Proxmox VE 9 at `192.168.88.43` (web UI `:8006`, Glances `:61208`), NVIDIA Quadro P2200 (passed through to `k8s-w-3`)
 - **Storage:** `local-lvm` (SSD) for VM disks; a 1 TB HDD as the Proxmox directory storage `hdd` for scratch data; QNAP NAS (`192.168.88.21`) over NFS for backups and media
 - **Router:** MikroTik (`192.168.88.1`), LAN `192.168.88.0/24`
 - **Kubernetes:** kubeadm 1.32, containerd, flannel, MetalLB (L2), Traefik
@@ -32,8 +34,8 @@ Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform serv
 |---|---|
 | `192.168.88.10` - `.99` | DHCP pool |
 | `192.168.88.100` - `.110` | MetalLB pool (Traefik on `.100`) |
-| `192.168.88.120` - `.123` | Cluster nodes created by this repo |
-| VM IDs `200` - `203` | VMs created by this repo |
+| `192.168.88.120` - `.124` | Cluster nodes created by this repo |
+| VM IDs `200` - `204` | VMs created by this repo |
 
 ### Nodes
 
@@ -43,6 +45,7 @@ Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform serv
 | `k8s-w-1` | worker | `192.168.88.121` | 2 | 4 GB | 40 GB |
 | `k8s-w-2` | worker | `192.168.88.122` | 2 | 4 GB | 40 GB |
 | `k8s-w-3` | GPU worker (`workload=pdf`, `gpu=nvidia`, tainted `workload=pdf:NoSchedule`) | `192.168.88.123` | 4 | 8 GB | 100 GB + 400 GB scratch (`hdd`) |
+| `k8s-w-4` | worker | `192.168.88.124` | 2 | 4 GB | 40 GB |
 
 Node sizes live in `tofu/nodes.tf` (`disk` is the OS disk, `scratch_gb` an optional extra disk on the
 `hdd` storage). Proxmox cannot shrink a disk, so never lower `disk` below what the VM already has.
@@ -76,8 +79,11 @@ homelab-iac/
 ├── k8s/
 │   ├── platform/          # MetalLB pool, Traefik, NFS, NVIDIA device plugin values, cert-manager issuers
 │   ├── apps/              # application manifests
+│   ├── helm/              # values for charts installed by hand (kube-prometheus-stack)
 │   └── archive/           # manifests no longer deployed
-├── bot/                   # Discord bot code (bot.py); .env stays local and gitignored
+├── bot/                   # Discord bot: bot.py, requirements.txt, .vscode/ (local venv settings);
+│                          # .env and .venv stay local and gitignored
+├── shutdown-homelab.sh    # safe shutdown of the whole lab
 └── README.md
 ```
 
@@ -170,10 +176,15 @@ and the export's squash option.
    kubectl create namespace homepage --dry-run=client -o yaml | kubectl apply -f -
    read -rs -p "Proxmox token secret: " PVE; echo
    read -rs -p "Speedtest API token: " ST; echo
+   read -rs -p "Home Assistant long-lived token: " HA; echo
    kubectl -n homepage create secret generic homepage-secrets \
-     --from-literal=proxmox-secret="$PVE" --from-literal=speedtest-key="$ST"
-   unset PVE ST
+     --from-literal=proxmox-secret="$PVE" --from-literal=speedtest-key="$ST" \
+     --from-literal=HOMEPAGE_VAR_HA_TOKEN="$HA"
+   unset PVE ST HA
    ```
+   `speedtest-key` and `HOMEPAGE_VAR_HA_TOKEN` are required: the Homepage pod does not start
+   without them. Create the Home Assistant token under your HA profile, Security, after HA's first
+   start; until then put a placeholder in and replace the Secret later.
    ```bash
    # Discord bot
    kubectl create namespace homelab-bot --dry-run=client -o yaml | kubectl apply -f -
@@ -198,10 +209,66 @@ and the export's squash option.
    create your account, then set `SIGNUPS_ALLOWED` to `"false"` in `k8s/apps/vaultwarden.yaml`
    and re-apply it.
 
-   Then finish in the web UIs: create the Uptime Kuma admin user, monitors (in the groups
+   Then finish in the web UIs: create the Home Assistant owner account at `https://ha.home.arpa`,
+   the Uptime Kuma admin user, monitors (in the groups
    Infrastructure, Kubernetes and Apps) and a status page with the slug `homelab`, add the Discord
    notification (see *Alerts and the Discord bot*), and create a Speedtest Tracker API token with the
    *Read Results* ability for Homepage.
+
+## Adding a worker node
+
+1. Add the node to `tofu/nodes.tf` (next free VM ID and IP) and to the `workers` group in
+   `ansible/inventory.yml`, then `tofu apply`.
+2. In WSL, in `ansible/`:
+   ```bash
+   ansible <node> -m ping
+   ansible-playbook site.yml --limit <node>
+   ansible-playbook bootstrap.yml --limit k8s-cp-1,<node>   # the control plane creates the join command
+   kubectl get nodes -o wide
+   ```
+   `kubeadm init` is skipped on a running cluster, and DaemonSets (flannel, MetalLB speaker) start on
+   the new node by themselves.
+3. Add the node to the tables above and to `WORKERS` in `shutdown-homelab.sh`.
+
+## Monitoring
+
+`k8s/helm/kube-prometheus-stack-values.yaml` holds the values for kube-prometheus-stack (Helm release
+`kps`, chart 94.x). It is installed by hand, not by a playbook. Prometheus keeps 15 days (at most 15 GB) on a 20 Gi `nfs` volume; Grafana is at
+`https://grafana.home.arpa` with a 2 Gi `nfs` volume; Alertmanager is off for now. The etcd,
+scheduler, controller-manager and kube-proxy monitors are disabled.
+
+```bash
+kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+read -rs -p "Grafana admin password: " GP; echo
+kubectl -n monitoring create secret generic grafana-admin \
+  --from-literal=admin-user=admin --from-literal=admin-password="$GP"
+unset GP
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm upgrade --install kps prometheus-community/kube-prometheus-stack \
+  -n monitoring -f k8s/helm/kube-prometheus-stack-values.yaml
+```
+
+Keep the release name `kps`: every resource is named after it (`kps-grafana`,
+`prometheus-kps-kube-prometheus-stack-prometheus-0`), and a different name would install a second stack.
+Grafana comes with the Prometheus datasource and the chart's Kubernetes dashboards (folder *General*).
+Log in with the `grafana-admin` Secret; read it back with
+`kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d`.
+No metrics-server is installed, so `kubectl top` does not work; use the Grafana node dashboards instead.
+
+## Safe shutdown
+
+`shutdown-homelab.sh` (WSL, needs `kubectl` and SSH access as `root` to the Proxmox host with
+`~/.ssh/homelab_ed25519`) takes a fresh etcd snapshot, shuts down the workers, then the control plane,
+then the Proxmox host. The NAS and the router are not touched.
+
+```bash
+./shutdown-homelab.sh                  # dry run: prints what it would do
+./shutdown-homelab.sh --go             # shut everything down
+./shutdown-homelab.sh --go --no-host   # VMs only, keep Proxmox running
+```
+
+The VM lists (`WORKERS`, `CONTROL_PLANE`) are at the top of the script; keep them in step with
+`nodes.tf`.
 
 ## Remote access (Tailscale)
 
@@ -230,9 +297,11 @@ ansible-playbook tailscale.yml
 
 | App | Address | Notes |
 |---|---|---|
-| Homepage | `http://homepage.home.arpa` | Dashboard with groups for infrastructure, Kubernetes, apps and host status (Proxmox, Speedtest, Uptime Kuma and Glances widgets) |
+| Homepage | `http://homepage.home.arpa`, NodePort `30085` | Dashboard with groups for infrastructure, Kubernetes, apps and host status (Proxmox, Speedtest, Uptime Kuma, Home Assistant and Glances widgets) |
 | Uptime Kuma | `http://kuma.home.arpa` | Status page `homelab` feeds the Homepage widget. Data on local disk of `k8s-w-1` |
-| Speedtest Tracker | NodePort `30088` | Data on local disk of `k8s-w-2` |
+| Speedtest Tracker | `http://speedtest.home.arpa`, NodePort `30088` | Test every 6 hours. Data on local disk of `k8s-w-1` |
+| Home Assistant | `https://ha.home.arpa` | Runs on `k8s-w-2` with `hostNetwork` (port 8123, for device discovery). Config on local disk (`/var/lib/homeassistant`), TLS from the local CA |
+| Grafana | `https://grafana.home.arpa` | Dashboards for nodes, pods and the cluster, fed by Prometheus (see *Monitoring*). Data on NFS |
 | Vaultwarden | `https://vault.home.arpa` | Password and API key vault. Data on local disk of `k8s-w-1`, TLS from the local CA. Signups disabled after the first account |
 | Jellyfin | `http://jellyfin.home.arpa`, NodePort `30096` | Runs on `k8s-w-3` with NVENC hardware transcoding. Media mounted read-only from the NAS; config on local disk; transcodes on the HDD scratch disk |
 | Discord bot | namespace `homelab-bot` | Read-only status commands for the allowlisted users (see below) |
@@ -272,7 +341,9 @@ Because the transcode disk is a separate filesystem, a full cache can no longer 
   kubectl -n homelab-bot rollout restart deploy/homelab-bot
   ```
   To run it on a PC instead, scale the deployment to 0 first (two bots with one token answer twice),
-  then `pip install -r bot/requirements.txt` and `python bot/bot.py` with a local `.env`.
+  then `pip install -r bot/requirements.txt` and `python bot/bot.py` with a local `.env`. Opening
+  `bot/` as the workspace in VS Code uses `bot/.venv` (see `bot/.vscode/settings.json`); a `.venv` in
+  the repo root is not needed.
 
 ## Local CA and HTTPS
 
@@ -386,5 +457,9 @@ Nothing secret is stored in this repository.
 - **Single Proxmox host:** the control plane is one VM, so a rebuild fixes recovery time but not
   availability. Extra control-plane VMs would protect against VM and upgrade problems, not
   against failure of the Proxmox host.
+- **`tofu apply` waits after the VMs are up:** with `agent { enabled = true }` the provider waits for the
+  QEMU guest agent to report IPs (5 minutes by default), but the cloud image has no agent until
+  `site.yml` installs it. `main.tf` sets a short `timeout`; the IPs are static, so nothing is lost. Keep the
+  agent enabled: the base role only starts it when the virtio channel exists.
 - **Re-running OpenTofu after rebuilds:** a rebuilt VM at the same IP has a new SSH host key.
   Remove the old entry with `ssh-keygen -R <ip>`.

@@ -12,9 +12,10 @@
         dest: /opt/apps/
         mode: "0644"
 
-    - name: Apply Uptime Kuma, Speedtest Tracker, Homepage
+    - name: Apply Uptime Kuma, Speedtest Tracker, Homepage, Jellyfin, Vaultwarden (+ backup), Homelab Bot, Home Assistant
       ansible.builtin.command: "kubectl apply -f /opt/apps/{{ item }}.yaml"
-      loop: [uptime-kuma, speedtest-tracker, homepage, jellyfin, vaultwarden, homelab-bot]
+      # vaultwarden-backup must come after vaultwarden, which creates the namespace
+      loop: [uptime-kuma, speedtest-tracker, homepage, jellyfin, vaultwarden, vaultwarden-backup, homelab-bot, homeassistant]
 
     - name: Look up the etcd image this cluster runs
       ansible.builtin.command: >

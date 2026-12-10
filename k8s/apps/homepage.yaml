@@ -108,6 +108,10 @@ data:
         - Uptime Kuma:
             icon: uptime-kuma
             href: http://kuma.home.arpa
+        - Grafana:
+            icon: grafana
+            href: https://grafana.home.arpa
+            siteMonitor: http://kps-grafana.monitoring.svc.cluster.local./api/health
         - Home Assistant:
             icon: home-assistant
             href: https://ha.home.arpa
