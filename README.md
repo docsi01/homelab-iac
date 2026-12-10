@@ -8,10 +8,6 @@ OpenTofu  ->  creates the VMs
 Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform services and apps
 ```
 
-<!-- Screenshots live in docs/screenshots/. Each placeholder below says what to capture.
-     Before saving, blur anything private: Tailscale addresses, your public IP (Speedtest),
-     Discord server/user names and IDs, tokens, and never screenshot Vaultwarden contents. -->
-
 ![Homepage dashboard](docs/screenshots/homepage.png)
 <!-- homepage.png: http://homepage.home.arpa, full page, all groups visible (Infrastructure,
      Kubernetes, Apps, Status) with the Glances, Uptime Kuma and Speedtest widgets loaded. -->
@@ -347,8 +343,8 @@ Because the transcode disk is a separate filesystem, a full cache can no longer 
 
 ![Jellyfin transcoding on the GPU](docs/screenshots/jellyfin-nvenc.png)
 <!-- jellyfin-nvenc.png: Jellyfin Dashboard > Active devices while a video transcodes, showing the
-     transcode reason and hardware (NVENC); optionally next to `nvidia-smi` on k8s-w-3 listing the
-     ffmpeg process. Blur user and device names if they are personal. -->
+     transcode reason and hardware (NVENC); next to `nvidia-smi` on k8s-w-3 listing the
+     ffmpeg process. -->
 
 ## Alerts and the Discord bot
 
@@ -374,12 +370,10 @@ Because the transcode disk is a separate filesystem, a full cache can no longer 
   the repo root is not needed.
 
 ![Discord bot /status reply](docs/screenshots/discord-status.png)
-<!-- discord-status.png: the ephemeral reply to /status (and optionally /backups) in Discord.
-     Crop to the bot's message; blur the server name, channel and your username. -->
+<!-- discord-status.png: the ephemeral reply to /status (and optionally /backups) in Discord. -->
 
 ![Uptime Kuma alert in Discord](docs/screenshots/discord-alert.png)
-<!-- discord-alert.png: one Uptime Kuma down/up message pair from the test monitor. Blur the
-     server and channel names; never show the webhook URL. -->
+<!-- discord-alert.png: one Uptime Kuma down/up message pair from the test monitor. -->
 
 ## Local CA and HTTPS
 
