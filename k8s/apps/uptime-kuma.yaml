@@ -1,9 +1,4 @@
 # Uptime Kuma: service monitoring with alerts, reachable at http://kuma.home.arpa
-#
-# Its SQLite database must be on LOCAL disk (NFS is not supported by Uptime Kuma),
-# so the data lives in a folder on node-1 and the pod is pinned to that node.
-#
-# Apply:  kubectl apply -f uptime-kuma.yaml
 apiVersion: v1
 kind: Namespace
 metadata:

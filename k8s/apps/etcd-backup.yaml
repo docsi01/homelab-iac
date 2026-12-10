@@ -1,19 +1,4 @@
 # Nightly etcd snapshot of the kubeadm cluster, stored on the NAS.
-#
-# Before applying:
-#   1. NAS: create a folder `backups` inside the `Pve-x299` share (File Station).
-#   2. Replace ETCD_IMAGE with the image your cluster already runs:
-#        ETCD_IMAGE=$(kubectl get pod -n kube-system etcd-k8s-ctrlr \
-#          -o jsonpath='{.spec.containers[0].image}')
-#        sed "s|ETCD_IMAGE|$ETCD_IMAGE|" etcd-backup.yaml | kubectl apply -f -
-#
-# Test now instead of waiting for the schedule:
-#   kubectl create job --from=cronjob/etcd-backup etcd-backup-test -n backups
-#   kubectl logs -n backups job/etcd-backup-test --all-containers
-#
-# Snapshots land in <share>/backups/etcd/etcd-YYYYMMDD-HHMM.db (UTC time in the name).
-# The newest 14 are kept. NOTE: a snapshot contains every Secret in the cluster,
-# so keep that folder private.
 apiVersion: v1
 kind: Namespace
 metadata:

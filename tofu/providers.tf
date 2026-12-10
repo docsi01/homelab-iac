@@ -8,6 +8,6 @@ terraform {
 
 provider "proxmox" {
   endpoint = var.proxmox_endpoint
-  insecure = true # self-signed Proxmox cert; we can add the CA later
+  insecure = true # self-signed Proxmox cert;
   # API token comes from the PROXMOX_VE_API_TOKEN environment variable
 }
