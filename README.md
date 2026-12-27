@@ -21,7 +21,7 @@ Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform serv
 | Remote access     | Ansible (`tailscale.yml`)         | Tailscale subnet router on the control plane, advertising the LAN to my other devices                                          |
 | GPU node          | Ansible (`gpu.yml`)               | NVIDIA driver (580 branch) and container toolkit on the GPU worker, containerd `nvidia` runtime                                |
 | Platform services | Ansible + Helm (`platform.yml`)   | MetalLB, Traefik ingress, NFS dynamic provisioner, NVIDIA device plugin, cert-manager with a local CA                          |
-| Applications      | Ansible + kubectl (`apps.yml`)    | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, Vaultwarden, Home Assistant, Discord bots, backup jobs                     |
+| Applications      | Ansible + kubectl (`apps.yml`)    | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, Vaultwarden, Home Assistant, Discord bots, TrguiNG, backup jobs            |
 | Monitoring        | Helm, by hand (`k8s/helm/`)       | kube-prometheus-stack (Prometheus and Grafana), Loki and Alloy for logs                                                        |
 | Shutdown          | Bash (`shutdown-homelab.sh`)      | etcd snapshot, then workers, control plane and the Proxmox host in order                                                       |
 
@@ -299,6 +299,22 @@ helm upgrade --install alloy grafana/alloy --version 1.17.0 \
   -n monitoring -f k8s/helm/alloy-values.yaml
 ```
 
+### Transmission stats
+
+`k8s/apps/transmission-exporter.yaml` runs an exporter (the maintained fork `khayyamsaleem/transmission-exporter`)
+that reads the Transmission on the NAS every 30
+seconds, plus the _Transmission_ dashboard. Torrent names end up in Prometheus for 15 days. Apply it by
+hand after kube-prometheus-stack; the Secret holds the Transmission login:
+
+```bash
+read -r  -p "Transmission user: " U
+read -rs -p "Transmission password: " P; echo
+kubectl -n monitoring create secret generic transmission-exporter \
+  --from-literal=TRANSMISSION_USERNAME="$U" --from-literal=TRANSMISSION_PASSWORD="$P"
+unset U P
+kubectl apply -f k8s/apps/transmission-exporter.yaml
+```
+
 ## Safe shutdown
 
 `shutdown-homelab.sh` (WSL, needs `kubectl` and SSH access as `root` to the Proxmox host with
@@ -348,6 +364,7 @@ ansible-playbook tailscale.yml
 | Grafana            | `https://grafana.home.arpa`                    | Dashboards for nodes, pods and the cluster, fed by Prometheus (see _Monitoring_). Data on NFS                                                     |
 | Vaultwarden        | `https://vault.home.arpa`                      | Password and API key vault. Data on local disk of `k8s-w-1`, TLS from the local CA. Signups disabled after the first account                      |
 | Jellyfin           | `http://jellyfin.home.arpa`, NodePort `30096`  | Runs on `k8s-w-3` with NVENC hardware transcoding. Media mounted read-only from the NAS; config on local disk; transcodes on the HDD scratch disk |
+| TrguiNG            | `https://torrent.home.arpa`                    | Web GUI for the Transmission on the NAS (`192.168.88.21:9092`). Log in with the Transmission user; nothing is stored in the cluster               |
 | Discord bot        | namespace `homelab-bot`                        | Read-only status commands for the allowlisted users (see below)                                                                                   |
 | PoE2 bot           | namespace `poe2-bot`                           | Discord bot that tracks PoE2 trade listings and messages when something sells (see below). Data on NFS                                            |
 | etcd backup        | CronJob `backups/etcd-backup`                  | Nightly 03:30 snapshot to the NAS, newest 14 kept                                                                                                 |
@@ -407,7 +424,10 @@ Because the transcode disk is a separate filesystem, a full cache can no longer 
 cert-manager runs a self-signed CA (`k8s/platform/cert-issuers.yaml`: issuer `selfsigned`, CA
 certificate `homelab-ca`, issuer `homelab-ca`). An Ingress gets a certificate by adding the
 annotation `cert-manager.io/cluster-issuer: homelab-ca` and a `tls:` block with a `secretName`;
-cert-manager issues and renews the certificate on its own.
+cert-manager issues and renews the certificate on its own. Also add
+`cert-manager.io/usages: "digital signature,key encipherment,server auth"`, because iPhones refuse
+certificates without _server auth_. On an Ingress that already has a certificate, delete the Certificate
+and then its Secret so a new one is issued.
 
 Browsers and phones only trust it after the CA certificate is installed once per device:
 

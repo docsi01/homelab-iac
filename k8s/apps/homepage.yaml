@@ -98,6 +98,10 @@ data:
             icon: jellyfin
             href: http://jellyfin.home.arpa
             siteMonitor: http://192.168.88.123:30096/health
+        - Torrents:
+            icon: transmission
+            href: https://torrent.home.arpa
+            siteMonitor: http://trguing.trguing.svc.cluster.local./healthz
         - Vaultwarden:
             icon: vaultwarden
             href: https://vault.home.arpa

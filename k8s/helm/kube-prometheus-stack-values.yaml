@@ -41,6 +41,7 @@ grafana:
     ingressClassName: traefik
     annotations:
       cert-manager.io/cluster-issuer: homelab-ca
+      cert-manager.io/usages: "digital signature,key encipherment,server auth"   # iphones refuse certs without server auth
       traefik.ingress.kubernetes.io/router.entrypoints: websecure
     hosts: [grafana.home.arpa]
     tls:

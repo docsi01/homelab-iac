@@ -1,0 +1,172 @@
+# web GUI for the transmission that runs on the NAS (192.168.88.21:9092)
+# log in with the transmission user, nothing is stored here
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: trguing
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trguing-nginx
+  namespace: trguing
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      client_max_body_size 20m;   # .torrent uploads
+
+      location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+      }
+
+      location = / {
+        return 302 https://$host/transmission/web/;
+      }
+
+      # the page itself also needs the transmission login
+      location /transmission/web/ {
+        auth_request /_login;
+        alias /web/;
+        index index.html;
+      }
+
+      location = /transmission/rpc {
+        proxy_pass http://192.168.88.21:9092;
+      }
+
+      # transmission only serves its own page after a login, so use that as the check
+      location = /_login {
+        internal;
+        proxy_pass http://192.168.88.21:9092/transmission/web/;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trguing
+  namespace: trguing
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: trguing
+  template:
+    metadata:
+      labels:
+        app: trguing
+    spec:
+      automountServiceAccountToken: false
+      # home.arpa search domain + MikroTik wildcard would hijack github.com
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+      initContainers:
+        - name: download
+          image: nginxinc/nginx-unprivileged:1.28-alpine
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              curl -fsSL --retry 5 -o /tmp/web.zip \
+                "https://github.com/openscopeproject/TrguiNG/releases/download/v${VERSION}/trguing-web-v${VERSION}.zip"
+              echo "${SHA256}  /tmp/web.zip" | sha256sum -c
+              unzip -q -o /tmp/web.zip -d /web
+              test -f /web/index.html
+          env:
+            # to update: change both, the sha256 is on the github release page
+            - name: VERSION
+              value: "1.5.1"
+            - name: SHA256
+              value: d3c7b3397989f1c343c2e2fe699b3c8fd095562adc11d590e8146c6bf4e735e8
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: web
+              mountPath: /web
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.28-alpine
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: web
+              mountPath: /web
+              readOnly: true
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+      volumes:
+        - name: web
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: conf
+          configMap:
+            name: trguing-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: trguing
+  namespace: trguing
+spec:
+  selector:
+    app: trguing
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: trguing
+  namespace: trguing
+  annotations:
+    cert-manager.io/cluster-issuer: homelab-ca
+    cert-manager.io/usages: "digital signature,key encipherment,server auth"   # iphones refuse certs without server auth
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - torrent.home.arpa
+      secretName: trguing-tls
+  rules:
+    - host: torrent.home.arpa
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: trguing
+                port:
+                  number: 80
