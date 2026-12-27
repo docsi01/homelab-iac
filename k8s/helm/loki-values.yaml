@@ -1,0 +1,55 @@
+# release is "loki" in monitoring, upgrade with:
+# helm upgrade loki grafana-community/loki --version 22.8.0 -n monitoring -f k8s/helm/loki-values.yaml --wait
+# use grafana-community, the chart in the old grafana repo is the enterprise one now
+deploymentMode: Monolithic
+
+loki:
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2026-12-01"   # don't change this once there are logs, add a new entry instead
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h
+  limits_config:
+    retention_period: 336h   # 14 days
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+  analytics:
+    reporting_enabled: false
+
+singleBinary:
+  replicas: 1
+  # home.arpa search domain + router wildcard would hijack loki's own cluster names
+  dnsConfig:
+    options:
+      - name: ndots
+        value: "1"
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  persistence:
+    storageClass: nfs
+    size: 10Gi   # nfs doesn't enforce this, retention is what keeps it small
+
+# chart refuses to render unless the split-up targets are at 0
+read: {replicas: 0}
+write: {replicas: 0}
+backend: {replicas: 0}
+
+# not needed for one small instance, the caches alone want 8+ GB of ram by default
+chunksCache: {enabled: false}
+resultsCache: {enabled: false}
+gateway: {enabled: false}
+lokiCanary: {enabled: false}
+test: {enabled: false}
+sidecar:
+  rules: {enabled: false}

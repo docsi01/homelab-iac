@@ -46,6 +46,12 @@ grafana:
     tls:
       - secretName: grafana-tls
         hosts: [grafana.home.arpa]
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki.monitoring:3100
   initChownData:
     enabled: false
   sidecar:

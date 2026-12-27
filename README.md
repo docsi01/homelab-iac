@@ -9,58 +9,53 @@ Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform serv
 ```
 
 ![Homepage dashboard](docs/screenshots/homepage.png)
-<!-- homepage.png: http://homepage.home.arpa, full page, all groups visible (Infrastructure,
-     Kubernetes, Apps, Status) with the Glances, Uptime Kuma and Speedtest widgets loaded. -->
 
 ## Stack
 
-| Layer | Tool | What it does |
-|---|---|---|
-| Virtual machines | OpenTofu + `bpg/proxmox` provider | Downloads the Ubuntu 24.04 cloud image and creates every VM from a single node map, with cloud-init (user, SSH key, static IP) |
-| Node setup | Ansible (`site.yml`) | Kernel settings, containerd, kubeadm/kubelet/kubectl, `nfs-common`, QEMU guest agent |
-| Cluster bootstrap | Ansible (`bootstrap.yml`) | `kubeadm init`, flannel CNI, worker join, node labels and taints |
-| Scratch disk | Ansible (`scratch.yml`) | Formats and mounts the HDD-backed disk on the GPU worker for Jellyfin transcodes |
-| Remote access | Ansible (`tailscale.yml`) | Tailscale subnet router on the control plane, advertising the LAN to my other devices |
-| GPU node | Ansible (`gpu.yml`) | NVIDIA driver (580 branch) and container toolkit on the GPU worker, containerd `nvidia` runtime |
-| Platform services | Ansible + Helm (`platform.yml`) | MetalLB, Traefik ingress, NFS dynamic provisioner, NVIDIA device plugin, cert-manager with a local CA |
-| Applications | Ansible + kubectl (`apps.yml`) | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, Vaultwarden, Home Assistant, Discord bot, backup jobs |
-| Monitoring | Helm, by hand (`k8s/helm/`) | kube-prometheus-stack: Prometheus and Grafana |
-| Shutdown | Bash (`shutdown-homelab.sh`) | etcd snapshot, then workers, control plane and the Proxmox host in order |
+| Layer             | Tool                              | What it does                                                                                                                   |
+| ----------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Virtual machines  | OpenTofu + `bpg/proxmox` provider | Downloads the Ubuntu 24.04 cloud image and creates every VM from a single node map, with cloud-init (user, SSH key, static IP) |
+| Node setup        | Ansible (`site.yml`)              | Kernel settings, containerd, kubeadm/kubelet/kubectl, `nfs-common`, QEMU guest agent                                           |
+| Cluster bootstrap | Ansible (`bootstrap.yml`)         | `kubeadm init`, flannel CNI, worker join, node labels and taints                                                               |
+| Scratch disk      | Ansible (`scratch.yml`)           | Formats and mounts the HDD-backed disk on the GPU worker for Jellyfin transcodes                                               |
+| Remote access     | Ansible (`tailscale.yml`)         | Tailscale subnet router on the control plane, advertising the LAN to my other devices                                          |
+| GPU node          | Ansible (`gpu.yml`)               | NVIDIA driver (580 branch) and container toolkit on the GPU worker, containerd `nvidia` runtime                                |
+| Platform services | Ansible + Helm (`platform.yml`)   | MetalLB, Traefik ingress, NFS dynamic provisioner, NVIDIA device plugin, cert-manager with a local CA                          |
+| Applications      | Ansible + kubectl (`apps.yml`)    | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, Vaultwarden, Home Assistant, Discord bot, backup jobs                      |
+| Monitoring        | Helm, by hand (`k8s/helm/`)       | kube-prometheus-stack (Prometheus and Grafana), Loki and Alloy for logs                                                        |
+| Shutdown          | Bash (`shutdown-homelab.sh`)      | etcd snapshot, then workers, control plane and the Proxmox host in order                                                       |
 
 ## Environment
 
 - **Host:** Intel i9-10900X, 64 GB RAM, Proxmox VE 9 at `192.168.88.43` (web UI `:8006`, Glances `:61208`), NVIDIA Quadro P2200 (passed through to `k8s-w-3`)
 - **Storage:** `local-lvm` (SSD) for VM disks; a 1 TB HDD as the Proxmox directory storage `hdd` for scratch data; QNAP NAS (`192.168.88.21`) over NFS for backups and media
-- **Router:** MikroTik (`192.168.88.1`), LAN `192.168.88.0/24`
+- **Router:** MikroTik RB5009UPr+S+IN with PoE (`192.168.88.1`), LAN `192.168.88.0/24`
 - **Kubernetes:** kubeadm 1.32, containerd, flannel, MetalLB (L2), Traefik
 
-| Range | Use |
-|---|---|
-| `192.168.88.10` - `.99` | DHCP pool |
-| `192.168.88.100` - `.110` | MetalLB pool (Traefik on `.100`) |
+| Range                     | Use                                |
+| ------------------------- | ---------------------------------- |
+| `192.168.88.10` - `.99`   | DHCP pool                          |
+| `192.168.88.100` - `.110` | MetalLB pool (Traefik on `.100`)   |
 | `192.168.88.120` - `.124` | Cluster nodes created by this repo |
-| VM IDs `200` - `204` | VMs created by this repo |
+| VM IDs `200` - `204`      | VMs created by this repo           |
 
 ### Nodes
 
-| Name | Role | IP | vCPU | RAM | Disk |
-|---|---|---|---|---|---|
-| `k8s-cp-1` | control plane | `192.168.88.120` | 2 | 4 GB | 40 GB |
-| `k8s-w-1` | worker | `192.168.88.121` | 2 | 4 GB | 40 GB |
-| `k8s-w-2` | worker | `192.168.88.122` | 2 | 4 GB | 40 GB |
-| `k8s-w-3` | GPU worker (`workload=pdf`, `gpu=nvidia`, tainted `workload=pdf:NoSchedule`) | `192.168.88.123` | 4 | 8 GB | 100 GB + 400 GB scratch (`hdd`) |
-| `k8s-w-4` | worker | `192.168.88.124` | 2 | 4 GB | 40 GB |
+| Name       | Role                                                                         | IP               | vCPU | RAM  | Disk                            |
+| ---------- | ---------------------------------------------------------------------------- | ---------------- | ---- | ---- | ------------------------------- |
+| `k8s-cp-1` | control plane                                                                | `192.168.88.120` | 2    | 4 GB | 40 GB                           |
+| `k8s-w-1`  | worker                                                                       | `192.168.88.121` | 2    | 4 GB | 40 GB                           |
+| `k8s-w-2`  | worker                                                                       | `192.168.88.122` | 2    | 4 GB | 40 GB                           |
+| `k8s-w-3`  | GPU worker (`workload=pdf`, `gpu=nvidia`, tainted `workload=pdf:NoSchedule`) | `192.168.88.123` | 4    | 8 GB | 100 GB + 400 GB scratch (`hdd`) |
+| `k8s-w-4`  | worker                                                                       | `192.168.88.124` | 2    | 4 GB | 40 GB                           |
 
 Node sizes live in `tofu/nodes.tf` (`disk` is the OS disk, `scratch_gb` an optional extra disk on the
 `hdd` storage). Proxmox cannot shrink a disk, so never lower `disk` below what the VM already has.
 The Ansible inventory is `ansible/inventory.yml`.
 
 ![Proxmox with the cluster VMs](docs/screenshots/proxmox-vms.png)
-<!-- proxmox-vms.png: Proxmox web UI, Datacenter > node > Summary or the resource tree, showing
-     VMs 200-204 running with the iac tags, plus the host CPU/RAM graphs. -->
 
 ![kubectl get nodes](docs/screenshots/kubectl-nodes.png)
-<!-- kubectl-nodes.png: WSL terminal with `kubectl get nodes -o wide`, all five nodes Ready. -->
 
 ## Repository layout
 
@@ -90,7 +85,7 @@ homelab-iac/
 ├── k8s/
 │   ├── platform/          # MetalLB pool, Traefik, NFS, NVIDIA device plugin values, cert-manager issuers
 │   ├── apps/              # application manifests
-│   ├── helm/              # values for charts installed by hand (kube-prometheus-stack)
+│   ├── helm/              # values for charts installed by hand (kube-prometheus-stack, loki, alloy)
 │   └── archive/           # manifests no longer deployed
 ├── bot/                   # Discord bot: bot.py, requirements.txt, .vscode/ (local venv settings);
 │                          # .env and .venv stay local and gitignored
@@ -101,6 +96,7 @@ homelab-iac/
 ## Prerequisites
 
 **Workstation** (Windows with WSL2 or WSL1 for Ansible):
+
 - [OpenTofu](https://opentofu.org/) (tested with 1.13), Git
 - WSL with Ubuntu: `sudo apt install ansible git`, and `kubectl` (`sudo snap install kubectl --classic`)
 - An SSH key pair for the VMs (`ed25519`), copied into WSL's own `~/.ssh` with `chmod 600`
@@ -151,15 +147,18 @@ and the export's squash option.
 ## Rebuilding the lab
 
 1. **Create the VMs** (PowerShell, in `tofu/`). The token is read from the environment, never from a file:
+
    ```powershell
    $env:PROXMOX_VE_API_TOKEN = Read-Host "Token (tofu@pve!provider=SECRET)"
    tofu init
    tofu plan
    tofu apply
    ```
+
    Variables go in `tofu/terraform.tfvars` (gitignored): `proxmox_endpoint`, `node_name`, `ssh_public_key`.
 
 2. **Configure the cluster** (WSL, in `ansible/`):
+
    ```bash
    export ANSIBLE_CONFIG=$PWD/ansible.cfg
    ansible all -m ping
@@ -170,13 +169,16 @@ and the export's squash option.
    kubectl label node k8s-w-3 gpu=nvidia
    ansible-playbook platform.yml     # MetalLB, Traefik, NFS provisioner, NVIDIA device plugin, cert-manager
    ```
+
    `bootstrap.yml` copies the admin kubeconfig to `~/.kube/homelab-config` (outside the repo):
+
    ```bash
    export KUBECONFIG=~/.kube/homelab-config
    kubectl get nodes
    ```
 
 3. **Create the secrets** (not stored in Git):
+
    ```bash
    # Speedtest Tracker application key (generated, never printed)
    kubectl create namespace speedtest-tracker --dry-run=client -o yaml | kubectl apply -f -
@@ -193,9 +195,11 @@ and the export's squash option.
      --from-literal=HOMEPAGE_VAR_HA_TOKEN="$HA"
    unset PVE ST HA
    ```
+
    `speedtest-key` and `HOMEPAGE_VAR_HA_TOKEN` are required: the Homepage pod does not start
    without them. Create the Home Assistant token under your HA profile, Security, after HA's first
    start; until then put a placeholder in and replace the Secret later.
+
    ```bash
    # Discord bot
    kubectl create namespace homelab-bot --dry-run=client -o yaml | kubectl apply -f -
@@ -208,23 +212,26 @@ and the export's squash option.
      --from-literal=GUILD_ID="$G" --from-literal=ALLOWED_USER_IDS="$U"
    unset T J G U
    ```
+
    Homepage's Proxmox widget uses a read-only token (`homepage@pve!homepage`) with the
    `PVEAuditor` role granted on `/` to both the user and the token.
 
 4. **Deploy the applications:**
+
    ```bash
    ansible-playbook apps.yml
    ```
+
    Vaultwarden needs a one-time setup: its web vault only works over HTTPS (or `localhost`).
-   Trust the local CA on your devices (see *Local CA and HTTPS*), open `https://vault.home.arpa`,
+   Trust the local CA on your devices (see _Local CA and HTTPS_), open `https://vault.home.arpa`,
    create your account, then set `SIGNUPS_ALLOWED` to `"false"` in `k8s/apps/vaultwarden.yaml`
    and re-apply it.
 
    Then finish in the web UIs: create the Home Assistant owner account at `https://ha.home.arpa`,
    the Uptime Kuma admin user, monitors (in the groups
    Infrastructure, Kubernetes and Apps) and a status page with the slug `homelab`, add the Discord
-   notification (see *Alerts and the Discord bot*), and create a Speedtest Tracker API token with the
-   *Read Results* ability for Homepage.
+   notification (see _Alerts and the Discord bot_), and create a Speedtest Tracker API token with the
+   _Read Results_ ability for Homepage.
 
 ## Adding a worker node
 
@@ -261,14 +268,27 @@ helm upgrade --install kps prometheus-community/kube-prometheus-stack \
 
 Keep the release name `kps`: every resource is named after it (`kps-grafana`,
 `prometheus-kps-kube-prometheus-stack-prometheus-0`), and a different name would install a second stack.
-Grafana comes with the Prometheus datasource and the chart's Kubernetes dashboards (folder *General*).
+Grafana comes with the Prometheus datasource and the chart's Kubernetes dashboards (folder _General_).
 Log in with the `grafana-admin` Secret; read it back with
 `kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d`.
 No metrics-server is installed, so `kubectl top` does not work; use the Grafana node dashboards instead.
 
 ![Grafana Homelab vitals dashboard](docs/screenshots/grafana-vitals.png)
-<!-- grafana-vitals.png: https://grafana.home.arpa/d/homelab-vitals?kiosk (kiosk hides the menus),
-     time range 6 h, full dashboard: health tiles, memory, CPU, disk and the Proxmox host row. -->
+
+### Logs (Loki)
+
+Alloy runs on every node, including the control plane, and sends pod logs and the systemd journal to
+Loki. Loki keeps 14 days on an `nfs` volume and is only reachable inside the cluster. Install both after
+kube-prometheus-stack; its values already contain the Loki data source.
+
+```bash
+helm repo add grafana-community https://grafana-community.github.io/helm-charts   # Loki
+helm repo add grafana https://grafana.github.io/helm-charts                       # Alloy
+helm upgrade --install loki grafana-community/loki --version 22.8.0 \
+  -n monitoring -f k8s/helm/loki-values.yaml
+helm upgrade --install alloy grafana/alloy --version 1.17.0 \
+  -n monitoring -f k8s/helm/alloy-values.yaml
+```
 
 ## Safe shutdown
 
@@ -305,46 +325,41 @@ ansible-playbook tailscale.yml
 - `--accept-dns=false` keeps Tailscale from taking over DNS on a cluster node.
 - Optional: add split DNS for `home.arpa` pointing at the MikroTik (`192.168.88.1`) so the
   `*.home.arpa` names work remotely.
-- Jellyfin needs *Allow remote connections to this server* (Dashboard, Networking), otherwise it
+- Jellyfin needs _Allow remote connections to this server_ (Dashboard, Networking), otherwise it
   rejects traffic that arrives through the tunnel.
 
 ## Applications
 
-| App | Address | Notes |
-|---|---|---|
-| Homepage | `http://homepage.home.arpa`, NodePort `30085` | Dashboard with groups for infrastructure, Kubernetes, apps and host status (Proxmox, Speedtest, Uptime Kuma, Home Assistant and Glances widgets) |
-| Uptime Kuma | `http://kuma.home.arpa` | Status page `homelab` feeds the Homepage widget. Data on local disk of `k8s-w-1` |
-| Speedtest Tracker | `http://speedtest.home.arpa`, NodePort `30088` | Test every 6 hours. Data on local disk of `k8s-w-1` |
-| Home Assistant | `https://ha.home.arpa` | Runs on `k8s-w-2` with `hostNetwork` (port 8123, for device discovery). Config on local disk (`/var/lib/homeassistant`), TLS from the local CA |
-| Grafana | `https://grafana.home.arpa` | Dashboards for nodes, pods and the cluster, fed by Prometheus (see *Monitoring*). Data on NFS |
-| Vaultwarden | `https://vault.home.arpa` | Password and API key vault. Data on local disk of `k8s-w-1`, TLS from the local CA. Signups disabled after the first account |
-| Jellyfin | `http://jellyfin.home.arpa`, NodePort `30096` | Runs on `k8s-w-3` with NVENC hardware transcoding. Media mounted read-only from the NAS; config on local disk; transcodes on the HDD scratch disk |
-| Discord bot | namespace `homelab-bot` | Read-only status commands for the allowlisted users (see below) |
-| etcd backup | CronJob `backups/etcd-backup` | Nightly 03:30 snapshot to the NAS, newest 14 kept |
-| Vaultwarden backup | CronJob `vaultwarden/vaultwarden-backup` | Nightly 03:45 SQLite snapshot plus keys and attachments to the NAS, newest 14 kept |
+| App                | Address                                        | Notes                                                                                                                                             |
+| ------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Homepage           | `http://homepage.home.arpa`, NodePort `30085`  | Dashboard with groups for infrastructure, Kubernetes, apps and host status (Proxmox, Speedtest, Uptime Kuma, Home Assistant and Glances widgets)  |
+| Uptime Kuma        | `http://kuma.home.arpa`                        | Status page `homelab` feeds the Homepage widget. Data on local disk of `k8s-w-1`                                                                  |
+| Speedtest Tracker  | `http://speedtest.home.arpa`, NodePort `30088` | Test every 6 hours. Data on local disk of `k8s-w-1`                                                                                               |
+| Home Assistant     | `https://ha.home.arpa`                         | Runs on `k8s-w-2` with `hostNetwork` (port 8123, for device discovery). Config on local disk (`/var/lib/homeassistant`), TLS from the local CA    |
+| Grafana            | `https://grafana.home.arpa`                    | Dashboards for nodes, pods and the cluster, fed by Prometheus (see _Monitoring_). Data on NFS                                                     |
+| Vaultwarden        | `https://vault.home.arpa`                      | Password and API key vault. Data on local disk of `k8s-w-1`, TLS from the local CA. Signups disabled after the first account                      |
+| Jellyfin           | `http://jellyfin.home.arpa`, NodePort `30096`  | Runs on `k8s-w-3` with NVENC hardware transcoding. Media mounted read-only from the NAS; config on local disk; transcodes on the HDD scratch disk |
+| Discord bot        | namespace `homelab-bot`                        | Read-only status commands for the allowlisted users (see below)                                                                                   |
+| etcd backup        | CronJob `backups/etcd-backup`                  | Nightly 03:30 snapshot to the NAS, newest 14 kept                                                                                                 |
+| Vaultwarden backup | CronJob `vaultwarden/vaultwarden-backup`       | Nightly 03:45 SQLite snapshot plus keys and attachments to the NAS, newest 14 kept                                                                |
 
 `*.home.arpa` names resolve through a static DNS entry on the MikroTik that points to the
 Traefik address `192.168.88.100`.
 
 ![Uptime Kuma status page](docs/screenshots/uptime-kuma.png)
-<!-- uptime-kuma.png: http://kuma.home.arpa/status/homelab with the Infrastructure, Kubernetes
-     and Apps groups all green. -->
 
 ## Jellyfin storage layout
 
-| Path in the pod | Where it lives | Notes |
-|---|---|---|
-| `/config` | `hostPath` `/var/lib/jellyfin/config` on `k8s-w-3` (SSD-backed VM disk) | Database, users, watch history and downloaded metadata. Not backed up by the cluster jobs |
-| `/cache` | `emptyDir`, `sizeLimit: 10Gi` | Image cache. Lives on the node's root disk, so the container also has `ephemeral-storage: 12Gi` |
-| `/transcodes` | `hostPath` `/var/lib/scratch/jellyfin-transcodes` (400 GB virtual disk on the HDD) | Set as the transcode path in Dashboard, Playback, Transcoding. **Throttle transcodes** and **Delete segments** stay on; a nightly cron job removes leftovers older than 12 hours |
-| `/media` and `/downloads` | NFS from the NAS, read-only | Libraries are added in the Jellyfin UI |
+| Path in the pod           | Where it lives                                                                     | Notes                                                                                                                                                                            |
+| ------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/config`                 | `hostPath` `/var/lib/jellyfin/config` on `k8s-w-3` (SSD-backed VM disk)            | Database, users, watch history and downloaded metadata. Not backed up by the cluster jobs                                                                                        |
+| `/cache`                  | `emptyDir`, `sizeLimit: 10Gi`                                                      | Image cache. Lives on the node's root disk, so the container also has `ephemeral-storage: 12Gi`                                                                                  |
+| `/transcodes`             | `hostPath` `/var/lib/scratch/jellyfin-transcodes` (400 GB virtual disk on the HDD) | Set as the transcode path in Dashboard, Playback, Transcoding. **Throttle transcodes** and **Delete segments** stay on; a nightly cron job removes leftovers older than 12 hours |
+| `/media` and `/downloads` | NFS from the NAS, read-only                                                        | Libraries are added in the Jellyfin UI                                                                                                                                           |
 
 Because the transcode disk is a separate filesystem, a full cache can no longer cause DiskPressure on the node.
 
 ![Jellyfin transcoding on the GPU](docs/screenshots/jellyfin-nvenc.png)
-<!-- jellyfin-nvenc.png: Jellyfin Dashboard > Active devices while a video transcodes, showing the
-     transcode reason and hardware (NVENC); next to `nvidia-smi` on k8s-w-3 listing the
-     ffmpeg process. -->
 
 ## Alerts and the Discord bot
 
@@ -370,10 +385,8 @@ Because the transcode disk is a separate filesystem, a full cache can no longer 
   the repo root is not needed.
 
 ![Discord bot /status reply](docs/screenshots/discord-status.png)
-<!-- discord-status.png: the ephemeral reply to /status (and optionally /backups) in Discord. -->
 
 ![Uptime Kuma alert in Discord](docs/screenshots/discord-alert.png)
-<!-- discord-alert.png: one Uptime Kuma down/up message pair from the test monitor. -->
 
 ## Local CA and HTTPS
 
@@ -472,7 +485,7 @@ Nothing secret is stored in this repository.
 - **Helm as root:** `sudo helm` has no kubeconfig; pass `--kubeconfig /etc/kubernetes/admin.conf`.
 - **Jellyfin transcoding:** after the first start, enable NVENC under Dashboard, Playback,
   Transcoding. Pods that fetch metadata need `ndots: 1` or the MikroTik regexp (see the wildcard DNS note).
-- **Jellyfin remote access:** enable *Allow remote connections to this server*, otherwise traffic that arrives
+- **Jellyfin remote access:** enable _Allow remote connections to this server_, otherwise traffic that arrives
   through Tailscale is rejected.
 - **DiskPressure evictions:** an unbounded transcode cache filled the 60 GB node disk, the kubelet evicted
   the pod, and the replacement failed with `UnexpectedAdmissionError` (the single GPU was still held).
