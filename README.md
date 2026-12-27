@@ -21,7 +21,7 @@ Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform serv
 | Remote access     | Ansible (`tailscale.yml`)         | Tailscale subnet router on the control plane, advertising the LAN to my other devices                                          |
 | GPU node          | Ansible (`gpu.yml`)               | NVIDIA driver (580 branch) and container toolkit on the GPU worker, containerd `nvidia` runtime                                |
 | Platform services | Ansible + Helm (`platform.yml`)   | MetalLB, Traefik ingress, NFS dynamic provisioner, NVIDIA device plugin, cert-manager with a local CA                          |
-| Applications      | Ansible + kubectl (`apps.yml`)    | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, Vaultwarden, Home Assistant, Discord bot, backup jobs                      |
+| Applications      | Ansible + kubectl (`apps.yml`)    | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, Vaultwarden, Home Assistant, Discord bots, backup jobs                     |
 | Monitoring        | Helm, by hand (`k8s/helm/`)       | kube-prometheus-stack (Prometheus and Grafana), Loki and Alloy for logs                                                        |
 | Shutdown          | Bash (`shutdown-homelab.sh`)      | etcd snapshot, then workers, control plane and the Proxmox host in order                                                       |
 
@@ -89,6 +89,7 @@ homelab-iac/
 │   └── archive/           # manifests no longer deployed
 ├── bot/                   # Discord bot: bot.py, requirements.txt, .vscode/ (local venv settings);
 │                          # .env and .venv stay local and gitignored
+├── bot_poe2/              # PoE2 trade bot (Discord): tracks listings, reports sales
 ├── shutdown-homelab.sh    # safe shutdown of the whole lab
 └── README.md
 ```
@@ -211,6 +212,14 @@ and the export's squash option.
      --from-literal=DISCORD_TOKEN="$T" --from-literal=JELLYFIN_API_KEY="$J" \
      --from-literal=GUILD_ID="$G" --from-literal=ALLOWED_USER_IDS="$U"
    unset T J G U
+
+   # PoE2 bot
+   kubectl create namespace poe2-bot --dry-run=client -o yaml | kubectl apply -f -
+   read -rs -p "PoE2 bot Discord token: " T; echo
+   read -r  -p "Your Discord user ID: " A
+   kubectl -n poe2-bot create secret generic poe2-bot-secrets \
+     --from-literal=DISCORD_TOKEN="$T" --from-literal=ADMIN_ID="$A"
+   unset T A
    ```
 
    Homepage's Proxmox widget uses a read-only token (`homepage@pve!homepage`) with the
@@ -340,6 +349,7 @@ ansible-playbook tailscale.yml
 | Vaultwarden        | `https://vault.home.arpa`                      | Password and API key vault. Data on local disk of `k8s-w-1`, TLS from the local CA. Signups disabled after the first account                      |
 | Jellyfin           | `http://jellyfin.home.arpa`, NodePort `30096`  | Runs on `k8s-w-3` with NVENC hardware transcoding. Media mounted read-only from the NAS; config on local disk; transcodes on the HDD scratch disk |
 | Discord bot        | namespace `homelab-bot`                        | Read-only status commands for the allowlisted users (see below)                                                                                   |
+| PoE2 bot           | namespace `poe2-bot`                           | Discord bot that tracks PoE2 trade listings and messages when something sells (see below). Data on NFS                                            |
 | etcd backup        | CronJob `backups/etcd-backup`                  | Nightly 03:30 snapshot to the NAS, newest 14 kept                                                                                                 |
 | Vaultwarden backup | CronJob `vaultwarden/vaultwarden-backup`       | Nightly 03:45 SQLite snapshot plus keys and attachments to the NAS, newest 14 kept                                                                |
 
@@ -383,6 +393,10 @@ Because the transcode disk is a separate filesystem, a full cache can no longer 
   then `pip install -r bot/requirements.txt` and `python bot/bot.py` with a local `.env`. Opening
   `bot/` as the workspace in VS Code uses `bot/.venv` (see `bot/.vscode/settings.json`); a `.venv` in
   the repo root is not needed.
+- **PoE2 bot** (`bot_poe2/`, `k8s/apps/poe2-bot.yaml`): tracks Path of Exile 2 trade listings and messages
+  you when an item sells. It has its own Discord application, which needs the _Presence Intent_ turned on
+  (Developer Portal, Bot). Its JSON files are on the `nfs` volume `poe2-bot-data`. After changing the code,
+  run `ansible-playbook apps.yml`: it refreshes the ConfigMap and restarts the bot.
 
 ![Discord bot /status reply](docs/screenshots/discord-status.png)
 
@@ -429,7 +443,7 @@ Nothing secret is stored in this repository.
 
 - API keys and passwords live in Vaultwarden, never in the repository or in chat.
 - The local CA private key is only in the cluster Secret `cert-manager/homelab-ca`.
-- The Discord token and webhook URL are secrets too (cluster Secret `homelab-bot/bot-secrets` and the Uptime Kuma database).
+- The Discord token and webhook URL are secrets too (cluster Secrets `homelab-bot/bot-secrets` and `poe2-bot/poe2-bot-secrets`, and the Uptime Kuma database).
 - Two-factor (TOTP) is enabled on the Proxmox web login. API tokens bypass it, so keep them scoped.
 - The Proxmox API token comes from the `PROXMOX_VE_API_TOKEN` environment variable. On a
   Windows workstation it can be kept encrypted with DPAPI and loaded on demand.

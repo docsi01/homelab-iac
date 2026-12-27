@@ -4,6 +4,9 @@
 *.tfvars
 crash.log
 .env
+.venv
 *.pem
 id_*
 CHEATSHEET.md
+__pycache__/
+bot_poe2/*.json

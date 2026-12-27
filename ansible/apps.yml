@@ -12,10 +12,10 @@
         dest: /opt/apps/
         mode: "0644"
 
-    - name: Apply Uptime Kuma, Speedtest Tracker, Homepage, Jellyfin, Vaultwarden (+ backup), Homelab Bot, Home Assistant
+    - name: Apply Uptime Kuma, Speedtest Tracker, Homepage, Jellyfin, Vaultwarden (+ backup), Homelab Bot, PoE2 Bot, Home Assistant
       ansible.builtin.command: "kubectl apply -f /opt/apps/{{ item }}.yaml"
       # order matters: vaultwarden-backup needs the namespace vaultwarden creates
-      loop: [uptime-kuma, speedtest-tracker, homepage, jellyfin, vaultwarden, vaultwarden-backup, homelab-bot, homeassistant]
+      loop: [uptime-kuma, speedtest-tracker, homepage, jellyfin, vaultwarden, vaultwarden-backup, homelab-bot, poe2-bot, homeassistant]
 
     - name: Look up the etcd image this cluster runs
       ansible.builtin.command: >
@@ -39,3 +39,21 @@
       ansible.builtin.shell: >
         kubectl -n homelab-bot create configmap bot-code
         --from-file=bot.py=/opt/apps/bot.py --dry-run=client -o yaml | kubectl apply -f -
+
+    - name: Copy the PoE2 bot code to the control plane
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../bot_poe2/{{ item }}"
+        dest: /opt/apps/poe2-bot/
+        mode: "0644"
+      loop: [bot.py, activity.py, sales.py, trade.py, requirements.txt]
+
+    - name: PoE2 bot code ConfigMap
+      ansible.builtin.shell: >
+        kubectl -n poe2-bot create configmap poe2-bot-code
+        --from-file=/opt/apps/poe2-bot/ --dry-run=client -o yaml | kubectl apply -f -
+      register: poe2_code
+      changed_when: "'unchanged' not in poe2_code.stdout"
+
+    - name: Restart the PoE2 bot when its code changed
+      ansible.builtin.command: kubectl -n poe2-bot rollout restart deploy/poe2-bot
+      when: poe2_code is changed
