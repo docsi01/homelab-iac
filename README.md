@@ -50,7 +50,7 @@ Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform serv
 | `k8s-w-4`  | worker                                                                       | `192.168.88.124` | 2    | 4 GB | 40 GB                           |
 
 Node sizes live in `tofu/nodes.tf` (`disk` is the OS disk, `scratch_gb` an optional extra disk on the
-`hdd` storage). Proxmox cannot shrink a disk, so never lower `disk` below what the VM already has.
+`hdd` storage). Proxmox cannot shrink a disk, so `disk` can only stay the same or go up.
 The Ansible inventory is `ansible/inventory.yml`.
 
 ![Proxmox with the cluster VMs](docs/screenshots/proxmox-vms.png)
@@ -97,38 +97,38 @@ homelab-iac/
 
 ## Prerequisites
 
-**Workstation** (Windows with WSL2 or WSL1 for Ansible):
+**Workstation** (I use Windows, with WSL1 or WSL2 for Ansible):
 
 - [OpenTofu](https://opentofu.org/) (tested with 1.13), Git
 - WSL with Ubuntu: `sudo apt install ansible git`, and `kubectl` (`sudo snap install kubectl --classic`)
 - An SSH key pair for the VMs (`ed25519`), copied into WSL's own `~/.ssh` with `chmod 600`
 
-**Proxmox host** (one-time, by hand):
+**Proxmox host** (once, by hand):
 
-1. Allow the content types on the `local` storage:
+1. The `local` storage has to allow these content types:
    ```bash
    pvesm set local --content import,backup,vztmpl,iso,snippets
    ```
-2. Create an automation user and API token. The secret is printed once:
+2. OpenTofu needs its own user and API token. The secret is only printed once, so save it right away:
    ```bash
    pveum user add tofu@pve --comment "OpenTofu automation"
    pveum aclmod / -user tofu@pve -role PVEAdmin
    pveum user token add tofu@pve provider --privsep 0
    ```
-3. Allow image downloads by URL. Proxmox needs `Datastore.AllocateTemplate` on the storage plus
+3. To download images by URL, Proxmox needs `Datastore.AllocateTemplate` on the storage plus
    `Sys.Modify` on `/` or the narrower `Sys.AccessNetwork` on the node:
    ```bash
    pveum role add TofuNet -privs "Sys.AccessNetwork"
    pveum aclmod /nodes/<node-name> -user tofu@pve -role TofuNet
    ```
-4. Allow OpenTofu to change VM settings such as the startup order and the GPU mapping
-   (`Sys.Modify` on `/`):
+4. OpenTofu also needs `Sys.Modify` on `/` to change VM settings such as the startup order and the GPU
+   mapping:
    ```bash
    pveum role add TofuSys -privs "Sys.Modify"
    pveum aclmod / -user tofu@pve -role TofuSys
    ```
-5. GPU passthrough. Enable IOMMU in BIOS and on the kernel command line, bind both GPU functions
-   to `vfio-pci`, and create a PCI resource mapping. The API refuses raw `hostpci` devices for
+5. GPU passthrough needs IOMMU enabled in BIOS and on the kernel command line, both GPU functions bound
+   to `vfio-pci`, and a PCI resource mapping. The API refuses raw `hostpci` devices for
    non-root users, so the VM refers to the mapping by name:
    ```bash
    echo "options vfio-pci ids=10de:1c31,10de:10f1" > /etc/modprobe.d/vfio.conf
@@ -136,15 +136,15 @@ homelab-iac/
    pvesh create /cluster/mapping/pci --id p2200 \
      --map node=<node-name>,path=0000:65:00,id=10de:1c31,subsystem-id=103c:131b,iommugroup=1
    ```
-   Check the PCI address and IDs with `lspci -nn | grep -i nvidia` first; they differ per machine.
-6. Scratch storage. Wipe the 1 TB HDD (node, Disks, Wipe Disk) and create a directory storage named
-   `hdd` on it (Disks, Directory, ext4). OpenTofu attaches a virtual disk from it to the GPU node.
+   These are the PCI address and IDs of my card. Yours will differ: `lspci -nn | grep -i nvidia` shows them.
+6. The scratch storage is a 1 TB HDD, wiped (node, Disks, Wipe Disk) and set up as a directory storage
+   named `hdd` (Disks, Directory, ext4). OpenTofu attaches a virtual disk from it to the GPU node.
 
 **NAS:** an NFS export (`/Pve-x299`) open to `192.168.88.0/24` with the folders `k8s` and `backups`,
 and a read-only export of the media share (`/jellyfin`, folders `Movies` and `Series`) for the same range.
 Extra movie folders on other shares (for example `Download`) need their own read-only NFS export and a
-matching volume in `k8s/apps/jellyfin.yaml`. If a folder is invisible to Jellyfin, check its permissions
-and the export's squash option.
+matching volume in `k8s/apps/jellyfin.yaml`. If Jellyfin can't see a folder, it is usually the permissions
+or the export's squash option.
 
 ## Rebuilding the lab
 
@@ -199,8 +199,8 @@ and the export's squash option.
    ```
 
    `speedtest-key` and `HOMEPAGE_VAR_HA_TOKEN` are required: the Homepage pod does not start
-   without them. Create the Home Assistant token under your HA profile, Security, after HA's first
-   start; until then put a placeholder in and replace the Secret later.
+   without them. The Home Assistant token can only be made after HA's first start (HA profile, Security),
+   so a fresh install starts with a placeholder and I replace the Secret later.
 
    ```bash
    # Discord bot
@@ -232,22 +232,23 @@ and the export's squash option.
    ansible-playbook apps.yml
    ```
 
-   Vaultwarden needs a one-time setup: its web vault only works over HTTPS (or `localhost`).
-   Trust the local CA on your devices (see _Local CA and HTTPS_), open `https://vault.home.arpa`,
-   create your account, then set `SIGNUPS_ALLOWED` to `"false"` in `k8s/apps/vaultwarden.yaml`
-   and re-apply it.
+   Vaultwarden needs a one-time setup: its web vault only works over HTTPS (or `localhost`), so your
+   devices have to trust the local CA first (see _Local CA and HTTPS_). After that you can create your
+   account at `https://vault.home.arpa`, then turn signups off by setting `SIGNUPS_ALLOWED` to `"false"`
+   in `k8s/apps/vaultwarden.yaml` and applying it again.
 
-   Then finish in the web UIs: create the Home Assistant owner account at `https://ha.home.arpa`,
-   the Uptime Kuma admin user, monitors (in the groups
-   Infrastructure, Kubernetes and Apps) and a status page with the slug `homelab`, add the Discord
-   notification (see _Alerts and the Discord bot_), and create a Speedtest Tracker API token with the
-   _Read Results_ ability for Homepage.
+   The rest is done in the web UIs:
+
+   - Home Assistant: the owner account, at `https://ha.home.arpa`
+   - Uptime Kuma: the admin user, the monitors (I group them into Infrastructure, Kubernetes and Apps), a
+     status page with the slug `homelab`, and the Discord notification (see _Alerts and the Discord bot_)
+   - Speedtest Tracker: an API token with the _Read Results_ ability, for Homepage
 
 ## Adding a worker node
 
-1. Add the node to `tofu/nodes.tf` (next free VM ID and IP) and to the `workers` group in
-   `ansible/inventory.yml`, then `tofu apply`.
-2. In WSL, in `ansible/`:
+1. The new node goes into `tofu/nodes.tf` (next free VM ID and IP) and into the `workers` group in
+   `ansible/inventory.yml`. After that, `tofu apply` creates the VM.
+2. The rest runs in WSL, in `ansible/`:
    ```bash
    ansible <node> -m ping
    ansible-playbook site.yml --limit <node>
@@ -256,14 +257,14 @@ and the export's squash option.
    ```
    `kubeadm init` is skipped on a running cluster, and DaemonSets (flannel, MetalLB speaker) start on
    the new node by themselves.
-3. Add the node to the tables above and to `WORKERS` in `shutdown-homelab.sh`, then run
-   `bash power/install.sh` so the power button knows about it too.
+3. The node also has to be in the tables above and in `WORKERS` in `shutdown-homelab.sh`. Running
+   `bash power/install.sh` again tells the power button about it.
 
 ## Monitoring
 
 `k8s/helm/kube-prometheus-stack-values.yaml` holds the values for kube-prometheus-stack (Helm release
-`kps`, chart 94.x). It is installed by hand, not by a playbook. Prometheus keeps 15 days (at most 15 GB) on a 20 Gi `nfs` volume; Grafana is at
-`https://grafana.home.arpa` with a 2 Gi `nfs` volume; Alertmanager is off for now. The etcd,
+`kps`, chart 94.x). I install it by hand, not with a playbook. Prometheus keeps 15 days (at most 15 GB) on a 20 Gi `nfs` volume.
+Grafana is at `https://grafana.home.arpa` with a 2 Gi `nfs` volume. Alertmanager is off for now. The etcd,
 scheduler, controller-manager and kube-proxy monitors are disabled.
 
 ```bash
@@ -277,20 +278,20 @@ helm upgrade --install kps prometheus-community/kube-prometheus-stack \
   -n monitoring -f k8s/helm/kube-prometheus-stack-values.yaml
 ```
 
-Keep the release name `kps`: every resource is named after it (`kps-grafana`,
+The release name has to stay `kps`: every resource is named after it (`kps-grafana`,
 `prometheus-kps-kube-prometheus-stack-prometheus-0`), and a different name would install a second stack.
 Grafana comes with the Prometheus datasource and the chart's Kubernetes dashboards (folder _General_).
-Log in with the `grafana-admin` Secret; read it back with
+The login is in the `grafana-admin` Secret. To read the password back:
 `kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d`.
-No metrics-server is installed, so `kubectl top` does not work; use the Grafana node dashboards instead.
+No metrics-server is installed, so `kubectl top` does not work. I use the Grafana node dashboards instead.
 
 ![Grafana Homelab vitals dashboard](docs/screenshots/grafana-vitals.png)
 
 ### Logs (Loki)
 
 Alloy runs on every node, including the control plane, and sends pod logs and the systemd journal to
-Loki. Loki keeps 14 days on an `nfs` volume and is only reachable inside the cluster. Install both after
-kube-prometheus-stack; its values already contain the Loki data source.
+Loki. Loki keeps 14 days on an `nfs` volume and is only reachable inside the cluster. Both come after
+kube-prometheus-stack, whose values already contain the Loki data source.
 
 ```bash
 helm repo add grafana-community https://grafana-community.github.io/helm-charts   # Loki
@@ -305,8 +306,8 @@ helm upgrade --install alloy grafana/alloy --version 1.17.0 \
 
 `k8s/apps/transmission-exporter.yaml` runs an exporter (the maintained fork `khayyamsaleem/transmission-exporter`)
 that reads the Transmission on the NAS every 30
-seconds, plus the _Transmission_ dashboard. Torrent names end up in Prometheus for 15 days. Apply it by
-hand after kube-prometheus-stack; the Secret holds the Transmission login:
+seconds, plus the _Transmission_ dashboard. Torrent names end up in Prometheus for 15 days. I apply
+it by hand, after kube-prometheus-stack. The Secret holds the Transmission login:
 
 ```bash
 read -r  -p "Transmission user: " U
@@ -316,6 +317,21 @@ kubectl -n monitoring create secret generic transmission-exporter \
 unset U P
 kubectl apply -f k8s/apps/transmission-exporter.yaml
 ```
+
+### Torrent alerts
+
+Two Grafana alert rules send torrent messages to Discord. I made them in the Grafana UI, so they live on its volume and
+not in this repo. Both run every minute, with _No data_ = Normal and _Error_ = Keep Last State, grouped by `name`.
+
+| Rule              | Query                                                                                                  | Pending |
+| ----------------- | ------------------------------------------------------------------------------------------------------ | ------- |
+| Torrent finished  | `max by (name) (transmission_torrent_done_date) > time() - 600`                                        | none    |
+| Stalled downloads | `max by (name) (transmission_torrent_status == 4 and on(id) transmission_torrent_download_bytes == 0)` | 15m     |
+
+- The contact point `discord` holds the webhook URL.
+- _Disable resolved message_ is on, otherwise every torrent sends a second message.
+- The message text comes from each rule's summary, for example `Finished: {{ $labels.name }}`.
+- `root_url` in the Helm values makes the links in the messages open `https://grafana.home.arpa`.
 
 ## Safe shutdown
 
@@ -329,13 +345,13 @@ then the Proxmox host. The NAS and the router are not touched.
 ./shutdown-homelab.sh --go --no-host   # VMs only, keep Proxmox running
 ```
 
-The VM lists (`WORKERS`, `CONTROL_PLANE`) are at the top of the script; keep them in step with
+The VM lists (`WORKERS`, `CONTROL_PLANE`) are at the top of the script and have to match
 `nodes.tf`.
 
 ### Power button
 
-The red button in the top left corner of Homepage opens `https://power.home.arpa`: type the password and
-either do a test run (changes nothing) or shut everything down. It runs `shutdown-homelab.sh --local --go`
+The red button in the top left corner of Homepage opens `https://power.home.arpa`. With the password you
+can do a test run or shut everything down. It runs `shutdown-homelab.sh --local --go`
 on the Proxmox host, not in the cluster, because a pod would switch itself off halfway through.
 
 ```bash
@@ -343,8 +359,8 @@ bash power/install.sh              # from WSL, asks for a password the first tim
 bash power/install.sh --password   # change the password
 ```
 
-- Keep the password in Vaultwarden. The host only stores a hash (`/etc/homelab-power/password`).
-- The host has its own copy of the script, so run `power/install.sh` again after changing it (new worker!).
+- Password is in Vaultwarden. The host only stores a hash (`/etc/homelab-power/password`).
+- The host has its own copy of the script, so you have to run `power/install.sh` again after adding a new worker.
 - Log of the last run: `journalctl -u homelab-shutdown` on the Proxmox host.
 - There is no remote power on, that is the button on the case.
 
@@ -357,17 +373,17 @@ tailnet reach Jellyfin, Vaultwarden and the rest without opening any port on the
 ansible-playbook tailscale.yml
 ```
 
-- First login after a rebuild is manual: run the `tailscale up` command the playbook prints, or
-  give the playbook a one-time auth key through the environment (never stored in the repo):
+- The first login after a rebuild is manual. Either run the `tailscale up` command the playbook prints, or
+  give the playbook a one-time auth key through the environment (it is never stored in the repo):
   ```bash
   read -rs -p "Tailscale auth key: " TS_AUTHKEY; echo
   export TS_AUTHKEY; ansible-playbook tailscale.yml; unset TS_AUTHKEY
   ```
-- In the Tailscale admin console, approve the `192.168.88.0/24` route and disable key expiry for
-  the machine.
+- The `192.168.88.0/24` route has to be approved in the Tailscale admin console, and key expiry
+  should be off for the machine.
 - `--accept-dns=false` keeps Tailscale from taking over DNS on a cluster node.
-- Optional: add split DNS for `home.arpa` pointing at the MikroTik (`192.168.88.1`) so the
-  `*.home.arpa` names work remotely.
+- Split DNS for `home.arpa` points at the MikroTik (`192.168.88.1`), so the `*.home.arpa` names work
+  remotely too.
 - Jellyfin needs _Allow remote connections to this server_ (Dashboard, Networking), otherwise it
   rejects traffic that arrives through the tunnel.
 
@@ -408,30 +424,30 @@ Because the transcode disk is a separate filesystem, a full cache can no longer 
 
 ## Alerts and the Discord bot
 
-- **Uptime Kuma alerts:** Settings, Notifications, Discord webhook (created under the Discord channel's
-  Integrations). The webhook URL is a secret: keep it in Vaultwarden, never in the repository. Enable it
-  on the individual monitors, not on the group monitors, so a message names the failed service. Set
-  Retries to 2 or 3 to avoid noise. The Kuma deployment uses `ndots: 1` so `discord.com` is not caught by
-  the `home.arpa` wildcard. Test with a throw-away TCP monitor on a closed port, or by scaling a harmless
-  app to 0 and back.
+- **Uptime Kuma alerts:** they go to a Discord webhook, made under the Discord channel's Integrations and added in
+  Kuma under Settings, Notifications. The webhook URL is a secret, I keep it in Vaultwarden. The
+  notification is enabled on the individual monitors and not on the groups, so a message names the failed
+  service. Setting Retries to 2 or 3 avoids noise. The Kuma deployment uses `ndots: 1` so `discord.com` is not caught by
+  the `home.arpa` wildcard. You can test it with a throw-away TCP monitor on a closed port, or by scaling a
+  harmless app to 0 and back.
 - **Discord bot** (`bot/bot.py`, `k8s/apps/homelab-bot.yaml`): slash commands `/ping`, `/status` (nodes and
   unhealthy pods), `/backups` (last success of every CronJob, warning after 36 h) and optionally
   `/jellyfin` (needs an API key). Only the user IDs in `ALLOWED_USER_IDS` can use it, and every reply is
   ephemeral. It runs in the cluster from the stock `python` image with the code in the ConfigMap
-  `bot-code`, under a ServiceAccount that can only `get` and `list` nodes, pods and CronJobs. After
-  changing `bot.py`, refresh the ConfigMap (`apps.yml` does it) and restart the pod:
+  `bot-code`, under a ServiceAccount that can only `get` and `list` nodes, pods and CronJobs. After a
+  change in `bot.py` the ConfigMap needs a refresh (`apps.yml` does it) and the pod a restart:
   ```bash
   kubectl -n homelab-bot create configmap bot-code --from-file=bot.py=bot/bot.py --dry-run=client -o yaml | kubectl apply -f -
   kubectl -n homelab-bot rollout restart deploy/homelab-bot
   ```
-  To run it on a PC instead, scale the deployment to 0 first (two bots with one token answer twice),
-  then `pip install -r bot/requirements.txt` and `python bot/bot.py` with a local `.env`. Opening
-  `bot/` as the workspace in VS Code uses `bot/.venv` (see `bot/.vscode/settings.json`); a `.venv` in
-  the repo root is not needed.
+  It also runs on a PC with `pip install -r bot/requirements.txt`, `python bot/bot.py` and a local `.env`.
+  Scale the deployment to 0 first, because two bots with one token answer twice. Opening
+  `bot/` as the workspace in VS Code uses `bot/.venv` (see `bot/.vscode/settings.json`), so
+  the repo root does not need a `.venv`.
 - **PoE2 bot** (`bot_poe2/`, `k8s/apps/poe2-bot.yaml`): tracks Path of Exile 2 trade listings and messages
-  you when an item sells. It has its own Discord application, which needs the _Presence Intent_ turned on
-  (Developer Portal, Bot). Its JSON files are on the `nfs` volume `poe2-bot-data`. After changing the code,
-  run `ansible-playbook apps.yml`: it refreshes the ConfigMap and restarts the bot.
+  me when an item sells. It has its own Discord application, which needs the _Presence Intent_ turned on
+  (Developer Portal, Bot). Its JSON files are on the `nfs` volume `poe2-bot-data`. After a code
+  change, `ansible-playbook apps.yml` refreshes the ConfigMap and restarts the bot.
 
 ![Discord bot /status reply](docs/screenshots/discord-status.png)
 
@@ -441,37 +457,37 @@ Because the transcode disk is a separate filesystem, a full cache can no longer 
 
 cert-manager runs a self-signed CA (`k8s/platform/cert-issuers.yaml`: issuer `selfsigned`, CA
 certificate `homelab-ca`, issuer `homelab-ca`). An Ingress gets a certificate by adding the
-annotation `cert-manager.io/cluster-issuer: homelab-ca` and a `tls:` block with a `secretName`;
-cert-manager issues and renews the certificate on its own. Also add
+annotation `cert-manager.io/cluster-issuer: homelab-ca` and a `tls:` block with a `secretName`.
+cert-manager issues and renews the certificate from there. It also needs
 `cert-manager.io/usages: "digital signature,key encipherment,server auth"`, because iPhones refuse
-certificates without _server auth_. On an Ingress that already has a certificate, delete the Certificate
-and then its Secret so a new one is issued.
+certificates without _server auth_. If the Ingress already has a certificate, delete the Certificate
+and then its Secret to get a new one.
 
-Browsers and phones only trust it after the CA certificate is installed once per device:
+Browsers and phones only trust it after you install the CA certificate, once per device. This exports it:
 
 ```bash
 kubectl -n cert-manager get secret homelab-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > homelab-ca.crt
 ```
 
-A rebuild creates a **new CA**, so the certificate has to be trusted again on every device. The CA
+A rebuild creates a new CA, so the certificate has to be trusted again on every device. The CA
 private key exists only in the cluster Secret and must never be committed or shared.
 
 ## Backups
 
-- **etcd:** nightly snapshot to `/Pve-x299/backups/etcd` on the NAS. Run one on demand with:
+- **etcd:** nightly snapshot to `/Pve-x299/backups/etcd` on the NAS. You can also run one on demand:
   ```bash
   kubectl -n backups create job --from=cronjob/etcd-backup etcd-test
   kubectl -n backups logs job/etcd-test --all-containers
   ```
   A snapshot contains every Secret in the cluster, so the folder must stay private.
 - **Vaultwarden:** nightly snapshot (consistent SQLite `.backup`, RSA keys, attachments, config) to
-  `/Pve-x299/backups/vaultwarden`. Test it with:
+  `/Pve-x299/backups/vaultwarden`. You can test it with:
   ```bash
   kubectl -n vaultwarden create job --from=cronjob/vaultwarden-backup vw-test
   kubectl -n vaultwarden logs job/vw-test -f
   ```
-  To restore, scale the deployment to 0, unpack the archive into `/var/lib/vaultwarden` on
-  `k8s-w-1`, scale back to 1. An encrypted `.json` export from the web vault kept off the
+  To restore it, scale the deployment to 0, unpack the archive into `/var/lib/vaultwarden` on
+  `k8s-w-1`, then scale back to 1. An encrypted `.json` export from the web vault kept off the
   cluster is a good second copy.
 - **VMs:** Proxmox backup jobs to the NAS (storage `qnap-backup`).
 
@@ -479,82 +495,94 @@ private key exists only in the cluster Secret and must never be committed or sha
 
 Nothing secret is stored in this repository.
 
-- API keys and passwords live in Vaultwarden, never in the repository or in chat.
+- I keep API keys and passwords in Vaultwarden, never in the repository or in chat.
 - The local CA private key is only in the cluster Secret `cert-manager/homelab-ca`.
 - The Discord token and webhook URL are secrets too (cluster Secrets `homelab-bot/bot-secrets` and `poe2-bot/poe2-bot-secrets`, and the Uptime Kuma database).
-- Two-factor (TOTP) is enabled on the Proxmox web login. API tokens bypass it, so keep them scoped.
+- Two-factor (TOTP) is enabled on the Proxmox web login. API tokens bypass it, so they should be scoped.
 - The Proxmox API token comes from the `PROXMOX_VE_API_TOKEN` environment variable. On a
   Windows workstation it can be kept encrypted with DPAPI and loaded on demand.
 - `terraform.tfvars`, `*.tfstate*`, `.terraform/` and key files are in `.gitignore`.
-  State can contain secrets, so back it up privately.
+  State can contain secrets, so its backup has to be private.
 - `.terraform.lock.hcl` is committed because it pins the provider version.
 - Application credentials live in Kubernetes Secrets created by hand (see above).
-- Before every commit: `git diff --cached | grep -iE "token|secret|password|base64:"` should
+- I check every commit first: `git diff --cached | grep -iE "token|secret|password|base64:"` should
   show nothing sensitive.
 
 ## Notes and lessons learned
 
-- **Provider rename:** `proxmox_virtual_environment_download_file` is deprecated in favour of
-  `proxmox_download_file`.
-- **Cloud image import:** the downloaded file name must end in `.qcow2`.
-- **HTTP 403 "Permission check failed" on image download:** the API token needs
+- `proxmox_virtual_environment_download_file` is deprecated in favour of `proxmox_download_file`.
+- The file name of the downloaded cloud image must end in `.qcow2`.
+- If the image download fails with HTTP 403 "Permission check failed", the API token is missing
   `Sys.AccessNetwork` on the node (see prerequisites).
-- **QEMU guest agent:** the service only starts when the VM has the agent option enabled in
-  Proxmox. The Ansible task starts it only if the virtio channel exists. Enabling the option is
-  a hardware change, so the VM needs a full stop and start.
-- **Handlers and failed runs:** Ansible handlers do not run when a play fails. Settings that
-  must be live (such as `net.ipv4.ip_forward`) are applied directly with `ansible.posix.sysctl`.
-- **containerd:** Ubuntu's package does not create `/etc/containerd/`, so the role creates it
-  before generating the default config.
-- **Helm:** Helm repositories are per user. The playbooks run Helm as root, so use `sudo helm`
-  on the control plane.
-- **Chart schema changes:** the Traefik chart moved Service settings under `service.spec`, so
-  unpinned charts can break a rebuild.
-- **Wildcard DNS and pods:** pods inherit `home.arpa` as a DNS search domain. A MikroTik wildcard
-  such as `.*\.home\.arpa` therefore also answers `external-name.com.home.arpa`, which sends
-  external lookups from pods to Traefik. Restrict the entry to single labels
-  (`^[a-z0-9-]+\.home\.arpa$`) or lower `ndots` on the affected pods. In-cluster URLs in
-  Homepage use a trailing dot (`...svc.cluster.local.`) for the same reason.
-- **Local-disk apps:** SQLite-based apps (Uptime Kuma, Speedtest Tracker) keep data in
-  `hostPath` volumes, so they are pinned to one node with `nodeSelector` and use
-  `strategy: Recreate`. SQLite does not belong on NFS.
-- **Homepage and Glances:** Glances runs on the Proxmox host (`:61208`). Each Glances tile needs a
-  `metric` (for example `sensor:Package id 0`, `fs:/`, `network:vmbr0`); list the real names with
-  `curl http://<host>:61208/api/4/sensors`. Config only reaches the pod after a restart because an init
-  container copies it from the ConfigMap.
-- **Traefik tile 404:** Traefik answers 404 for requests without a hostname, so monitor a real
-  route (`http://homepage.home.arpa`) instead of the bare IP.
-- **Secure context:** the Vaultwarden web vault and the Bitwarden clients need HTTPS. Plain HTTP
-  only works on `localhost`, for example through `kubectl port-forward`.
-- **GPU driver branch:** the Quadro P2200 is a Pascal card. Driver branch 580 is the last one that
-  supports it, so the `nvidia` role pins `nvidia-headless-580` and the matching utils/encode/decode
-  libraries. The card has no AV1 support.
-- **GPU passthrough:** the VM needs `machine = q35` and `pcie = true`, and uses the PCI mapping
-  `p2200`. The host must bind both GPU functions to `vfio-pci`.
-- **containerd and the nvidia runtime:** `nvidia-ctk runtime configure` writes a drop-in file
-  (`/etc/containerd/conf.d/99-nvidia.toml`) instead of editing `config.toml`, so check the merged
-  result with `containerd config dump | grep nvidia`.
-- **Helm as root:** `sudo helm` has no kubeconfig; pass `--kubeconfig /etc/kubernetes/admin.conf`.
-- **Jellyfin transcoding:** after the first start, enable NVENC under Dashboard, Playback,
-  Transcoding. Pods that fetch metadata need `ndots: 1` or the MikroTik regexp (see the wildcard DNS note).
-- **Jellyfin remote access:** enable _Allow remote connections to this server_, otherwise traffic that arrives
-  through Tailscale is rejected.
-- **DiskPressure evictions:** an unbounded transcode cache filled the 60 GB node disk, the kubelet evicted
-  the pod, and the replacement failed with `UnexpectedAdmissionError` (the single GPU was still held).
-  Transcodes now live on a separate disk. Clean up leftovers with
-  `kubectl -n jellyfin delete pod --field-selector=status.phase=Failed`. An `emptyDir` is stored on the node's
-  root disk, and the pod's `ephemeral-storage` limit must be higher than its `sizeLimit`.
-- **Disks cannot shrink:** Proxmox refuses to shrink a virtual disk (`Cannot shrink ... it is not supported`).
-  Keep `disk` in `nodes.tf` equal to or larger than the existing disk; `local-lvm` is thin-provisioned, so a
-  larger value costs nothing until it is used.
-- **Homepage RBAC:** the Kubernetes integration lists Ingresses, so its ClusterRole needs `get`/`list` on
-  `ingresses` (and `metrics.k8s.io` for the cluster widget); otherwise the log fills with `forbidden` errors.
-- **Single Proxmox host:** the control plane is one VM, so a rebuild fixes recovery time but not
-  availability. Extra control-plane VMs would protect against VM and upgrade problems, not
-  against failure of the Proxmox host.
-- **`tofu apply` waits after the VMs are up:** with `agent { enabled = true }` the provider waits for the
-  QEMU guest agent to report IPs (5 minutes by default), but the cloud image has no agent until
-  `site.yml` installs it. `main.tf` sets a short `timeout`; the IPs are static, so nothing is lost. Keep the
-  agent enabled: the base role only starts it when the virtio channel exists.
-- **Re-running OpenTofu after rebuilds:** a rebuilt VM at the same IP has a new SSH host key.
-  Remove the old entry with `ssh-keygen -R <ip>`.
+- The QEMU guest agent only starts when the VM has the agent option enabled in Proxmox, so the Ansible
+  task checks for the virtio channel first. Enabling the option is a hardware change and needs a full
+  stop and start of the VM.
+- Ansible handlers do not run when a play fails. Settings that must be live (such as
+  `net.ipv4.ip_forward`) are applied directly with `ansible.posix.sysctl`.
+- Ubuntu's containerd package does not create `/etc/containerd/`, so the role creates it before
+  generating the default config.
+- Helm repositories are per user and the playbooks run Helm as root, so on the control plane it is
+  `sudo helm`. Root has no kubeconfig either, that needs `--kubeconfig /etc/kubernetes/admin.conf`.
+- Unpinned charts can break a rebuild. The Traefik chart already moved its Service settings under
+  `service.spec` once.
+- Pods inherit `home.arpa` as a DNS search domain. A MikroTik wildcard such as `.*\.home\.arpa`
+  therefore also answers `external-name.com.home.arpa`, which sends external lookups from pods to
+  Traefik. The fix is to restrict the entry to single labels (`^[a-z0-9-]+\.home\.arpa$`) or lower
+  `ndots` on the affected pods. In-cluster URLs in Homepage use a trailing dot
+  (`...svc.cluster.local.`) for the same reason.
+- With `ndots: 1`, short names such as `loki.monitoring` stop resolving in that pod. In Grafana it would
+  break both the Prometheus and the Loki data source.
+- SQLite does not belong on NFS. Uptime Kuma and Speedtest Tracker use it, so they keep their data in
+  `hostPath` volumes, are pinned to one node with `nodeSelector` and use `strategy: Recreate`.
+- Glances runs on the Proxmox host (`:61208`). Each Glances tile in Homepage needs a `metric` (for
+  example `sensor:Package id 0`, `fs:/`, `network:vmbr0`), and
+  `curl http://<host>:61208/api/4/sensors` lists the real names.
+- Homepage only sees config changes after a restart, because an init container copies the config from
+  the ConfigMap.
+- Traefik answers 404 for requests without a hostname, so its Homepage tile monitors a real route
+  (`http://homepage.home.arpa`) and not the bare IP.
+- The Vaultwarden web vault and the Bitwarden clients need HTTPS. Plain HTTP only works on
+  `localhost`, for example through `kubectl port-forward`.
+- The Quadro P2200 is a Pascal card and driver branch 580 is the last one that supports it, so the
+  `nvidia` role pins `nvidia-headless-580` and the matching utils/encode/decode libraries. The card has
+  no AV1 support.
+- For GPU passthrough the VM needs `machine = q35` and `pcie = true`, and uses the PCI mapping `p2200`.
+  The host must bind both GPU functions to `vfio-pci`.
+- `nvidia-ctk runtime configure` does not touch `config.toml`, it writes a drop-in file
+  (`/etc/containerd/conf.d/99-nvidia.toml`). `containerd config dump | grep nvidia` shows the merged
+  result.
+- NVENC has to be enabled in Jellyfin after the first start (Dashboard, Playback, Transcoding).
+- Pods that fetch metadata need `ndots: 1` or the MikroTik regexp from the DNS note above.
+- An unbounded Jellyfin transcode cache once filled the 60 GB node disk. The kubelet evicted the pod
+  for DiskPressure, and the replacement failed with `UnexpectedAdmissionError` because the single GPU
+  was still held. Transcodes now live on a separate disk. This cleans up the failed pods:
+  `kubectl -n jellyfin delete pod --field-selector=status.phase=Failed`
+- An `emptyDir` is stored on the node's root disk, and the pod's `ephemeral-storage` limit must be higher
+  than its `sizeLimit`.
+- Trying to shrink a VM disk fails with `Cannot shrink ... it is not supported`. `local-lvm` is
+  thin-provisioned, so a larger `disk` in `nodes.tf` costs nothing until it is used.
+- Homepage's Kubernetes integration lists Ingresses, so its ClusterRole needs `get`/`list` on
+  `ingresses` (and `metrics.k8s.io` for the cluster widget). Without it the log fills with `forbidden`
+  errors.
+- The control plane is one VM on one Proxmox host. A rebuild is quick to recover with, but it does not
+  give availability. Extra control-plane VMs would help with VM and upgrade problems, but the host
+  would still be a single point of failure.
+- With `agent { enabled = true }`, `tofu apply` keeps waiting after the VMs are up (5 minutes by
+  default). The provider wants the QEMU guest agent to report IPs, but the cloud image has no agent until
+  `site.yml` installs it. The IPs are static, so `main.tf` sets a short `timeout` and nothing is lost. The
+  agent still has to stay enabled, because the base role only starts it when the virtio channel exists.
+- A rebuilt VM at the same IP has a new SSH host key. `ssh-keygen -R <ip>` removes the old one.
+- Home Assistant stayed on an old version through restarts, because with `:latest` and
+  `imagePullPolicy: IfNotPresent` the node keeps using the image it already has. Now the manifest has a
+  version tag.
+- Kubernetes does not move running pods to a new node. After `k8s-w-4` joined, `k8s-w-1` and `k8s-w-2` were
+  still short on RAM until I restarted some deployments.
+- My iPhone couldn't open `*.home.arpa` because it got the access point's address as DNS server over Wi-Fi.
+  I had to set it to `192.168.88.1` by hand.
+- The first Transmission exporter I picked (`metalmatze/transmission-exporter`) is archived, and its image
+  has no torrent size or peer metrics.
+- Healthy downloads can show 0 speed for a moment, that is why the stalled alert waits 15 minutes.
+- The HomeKit bridge in Home Assistant only looks for devices when it starts, so it needs a reload after
+  adding new ones.
+- Git on Windows can turn LF line endings into CRLF, which breaks shell scripts in bash. `.gitattributes`
+  forces LF for `*.sh` and `power/`.

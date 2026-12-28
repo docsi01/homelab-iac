@@ -28,6 +28,9 @@ alertmanager:
   enabled: false   # add later with notifications
 
 grafana:
+  grafana.ini:
+    server:
+      root_url: https://grafana.home.arpa
   admin:
     existingSecret: grafana-admin
     userKey: admin-user
