@@ -1,0 +1,9 @@
+[Unit]
+Description=Homelab shutdown (started by homelab-shutdown.path)
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+RuntimeDirectory=homelab-shutdown
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/local/lib/homelab-power/run.sh

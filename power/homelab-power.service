@@ -1,0 +1,23 @@
+[Unit]
+Description=Homelab power button web page
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=homelab-power
+ExecStart=/usr/bin/python3 -I /usr/local/lib/homelab-power/server.py
+RuntimeDirectory=homelab-power
+Restart=on-failure
+# only the cluster nodes (Traefik) may connect, add new nodes here if they fall outside .120-.127
+IPAddressDeny=any
+IPAddressAllow=localhost 192.168.88.120/29
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Safe shutdown of the homelab: etcd snapshot -> workers -> control plane -> Proxmox host.
-# Run from WSL (or any machine on the LAN / Tailscale) with kubectl and ssh access.
-#
 # Usage:
 #   ./shutdown-homelab.sh            # dry run: only prints what it would do
 #   ./shutdown-homelab.sh --go       # really shuts everything down
 #   ./shutdown-homelab.sh --go --no-host   # shut down the VMs but keep the Proxmox host on
+#
+# --local is for running on the Proxmox host itself (the power button on Homepage does this, see power/)
 
 set -euo pipefail
 
@@ -20,17 +20,33 @@ CONTROL_PLANE=(k8s-cp-1)
 VM_TIMEOUT=180                              # seconds to wait for each VM to power off
 # -----------------------------------------------------------------------------
 
-GO=0; SHUT_HOST=1
+GO=0; SHUT_HOST=1; LOCAL=0
 for a in "$@"; do
   case "$a" in
     --go) GO=1 ;;
     --no-host) SHUT_HOST=0 ;;
+    --local) LOCAL=1 ;;
     *) echo "Unknown option: $a" >&2; exit 2 ;;
   esac
 done
 
 export KUBECONFIG
 SSH=(ssh -i "$SSH_KEY" -o BatchMode=yes -o ConnectTimeout=10 "${PVE_USER}@${PVE_HOST}")
+if [ "$LOCAL" -eq 1 ]; then
+  # already on the Proxmox host: no ssh, and kubectl runs inside the control plane VM through the guest agent
+  SSH=(bash -c)
+  kubectl() {
+    local id
+    id="$(vmid_of "${CONTROL_PLANE[0]}")"
+    [ -n "$id" ] || return 1
+    qm guest exec "$id" --timeout 200 -- kubectl --kubeconfig /etc/kubernetes/admin.conf "$@" | python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+sys.stdout.write(r.get("out-data", ""))
+sys.stderr.write(r.get("err-data", ""))
+sys.exit(r.get("exitcode", 1))'
+  }
+fi
 
 say()  { printf '\n==> %s\n' "$*"; }
 run()  { if [ "$GO" -eq 1 ]; then "$@"; else printf '[dry-run] %s\n' "$*"; fi; }

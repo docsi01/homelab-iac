@@ -27,7 +27,7 @@ spec:
         kubernetes.io/hostname: k8s-w-2
       containers:
         - name: homeassistant
-          image: ghcr.io/home-assistant/home-assistant:latest
+          image: ghcr.io/home-assistant/home-assistant:2026.12.3
           ports:
             - containerPort: 8123
           env:

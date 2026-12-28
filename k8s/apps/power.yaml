@@ -1,0 +1,61 @@
+# https://power.home.arpa -> the power button page on the Proxmox host (see power/)
+# nothing runs in the cluster here, a pod would switch itself off halfway through
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: power
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: power
+  namespace: power
+spec:
+  ports:
+    - name: http
+      port: 80
+      targetPort: 9102
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: power-proxmox
+  namespace: power
+  labels:
+    kubernetes.io/service-name: power
+addressType: IPv4
+ports:
+  - name: http
+    port: 9102
+    protocol: TCP
+endpoints:
+  - addresses: ["192.168.88.43"]
+    conditions:
+      ready: true
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: power
+  namespace: power
+  annotations:
+    cert-manager.io/cluster-issuer: homelab-ca
+    cert-manager.io/usages: "digital signature,key encipherment,server auth"   # iphones refuse certs without server auth
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - power.home.arpa
+      secretName: power-tls
+  rules:
+    - host: power.home.arpa
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: power
+                port:
+                  number: 80

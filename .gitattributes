@@ -1,0 +1,3 @@
+# scripts have to stay LF, bash on linux chokes on CRLF
+*.sh text eol=lf
+power/* text eol=lf

@@ -187,6 +187,29 @@ data:
         - Homepage Docs:
             - abbr: HP
               href: https://gethomepage.dev/
+  # power button in the top left corner, it only links to the password page (see power/)
+  custom.js: |
+    (() => {
+      if (document.getElementById("power-button")) return;
+      const a = document.createElement("a");
+      a.id = "power-button";
+      a.href = "https://power.home.arpa";
+      a.title = "Power off homelab";
+      a.setAttribute("aria-label", "Power off homelab");
+      a.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9M6.6 6.6a7.6 7.6 0 1 0 10.8 0"/></svg>';
+      document.body.appendChild(a);
+    })();
+  custom.css: |
+    #power-button {
+      position: absolute; top: 10px; left: 10px; z-index: 40;
+      display: flex; align-items: center; justify-content: center;
+      width: 36px; height: 36px; border-radius: 9999px;
+      color: #fff; background: #b91c1c;
+    }
+    #power-button:hover, #power-button:focus-visible { background: #dc2626; }
+    /* narrow screens: room above the stats, wide screens: in the margin next to them */
+    @media (max-width: 1699px) { #information-widgets { margin-top: 52px; } }
+    @media (min-width: 1700px) { #power-button { top: 50px; left: 28px; } }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -207,7 +230,7 @@ spec:
       initContainers:
       - name: copy-config
         image: busybox:1.36
-        command: ["sh", "-c", "cp /config-src/*.yaml /app/config/"]
+        command: ["sh", "-c", "cp /config-src/* /app/config/"]
         volumeMounts:
         - name: config-src
           mountPath: /config-src
@@ -219,7 +242,7 @@ spec:
         image: ghcr.io/gethomepage/homepage:latest
         env:
         - name: HOMEPAGE_ALLOWED_HOSTS
-          value: "homepage.home.arpa,homepage.homepage.svc.cluster.local:3000"
+          value: "homepage.home.arpa,homepage.homepage.svc.cluster.local:3000,192.168.88.121:30085"
         - name: HOMEPAGE_VAR_SPEEDTEST_KEY
           valueFrom:
             secretKeyRef:

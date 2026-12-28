@@ -90,6 +90,7 @@ homelab-iac/
 ├── bot/                   # Discord bot: bot.py, requirements.txt, .vscode/ (local venv settings);
 │                          # .env and .venv stay local and gitignored
 ├── bot_poe2/              # PoE2 trade bot (Discord): tracks listings, reports sales
+├── power/                 # power button page for Homepage, runs on the Proxmox host
 ├── shutdown-homelab.sh    # safe shutdown of the whole lab
 └── README.md
 ```
@@ -255,7 +256,8 @@ and the export's squash option.
    ```
    `kubeadm init` is skipped on a running cluster, and DaemonSets (flannel, MetalLB speaker) start on
    the new node by themselves.
-3. Add the node to the tables above and to `WORKERS` in `shutdown-homelab.sh`.
+3. Add the node to the tables above and to `WORKERS` in `shutdown-homelab.sh`, then run
+   `bash power/install.sh` so the power button knows about it too.
 
 ## Monitoring
 
@@ -329,6 +331,22 @@ then the Proxmox host. The NAS and the router are not touched.
 
 The VM lists (`WORKERS`, `CONTROL_PLANE`) are at the top of the script; keep them in step with
 `nodes.tf`.
+
+### Power button
+
+The red button in the top left corner of Homepage opens `https://power.home.arpa`: type the password and
+either do a test run (changes nothing) or shut everything down. It runs `shutdown-homelab.sh --local --go`
+on the Proxmox host, not in the cluster, because a pod would switch itself off halfway through.
+
+```bash
+bash power/install.sh              # from WSL, asks for a password the first time
+bash power/install.sh --password   # change the password
+```
+
+- Keep the password in Vaultwarden. The host only stores a hash (`/etc/homelab-power/password`).
+- The host has its own copy of the script, so run `power/install.sh` again after changing it (new worker!).
+- Log of the last run: `journalctl -u homelab-shutdown` on the Proxmox host.
+- There is no remote power on, that is the button on the case.
 
 ## Remote access (Tailscale)
 
