@@ -53,7 +53,7 @@ metadata:
   name: trguing
   namespace: trguing
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       app: trguing
@@ -153,7 +153,7 @@ metadata:
   namespace: trguing
   annotations:
     cert-manager.io/cluster-issuer: homelab-ca
-    cert-manager.io/usages: "digital signature,key encipherment,server auth"   # iphones refuse certs without server auth
+    cert-manager.io/usages: "digital signature,key encipherment,server auth" # iphones refuse certs without server auth
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
 spec:
   ingressClassName: traefik
