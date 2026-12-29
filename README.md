@@ -420,6 +420,10 @@ Traefik address `192.168.88.100`_
 | :------------------------------------------------------------: |
 | ![grafana-pod-memory](docs/screenshots/grafana-pod-memory.png) |
 
+|    ArgoCD for continuous deployment    |
+| :------------------------------------: |
+| ![argocd](docs/screenshots/argocd.png) |
+
 |             Uptime Kuma status page              |
 | :----------------------------------------------: |
 | ![uptime-kuma](docs/screenshots/uptime-kuma.png) |
