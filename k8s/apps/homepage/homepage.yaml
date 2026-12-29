@@ -94,6 +94,10 @@ data:
             icon: traefik
             href: http://192.168.88.100
             siteMonitor: http://homepage.home.arpa
+        - Argo CD:
+            icon: argo-cd
+            href: https://argocd.home.arpa
+            siteMonitor: http://argocd-server.argocd.svc.cluster.local./healthz
 
     - Apps:
         - Jellyfin:

@@ -1,6 +1,6 @@
 # **Docsi's homelab**
 
-My homelab project is set up as [Infrastructure as Code](https://en.wikipedia.org/wiki/Infrastructure_as_code), with [OpenTofu](https://opentofu.org) and [Ansible](https://docs.ansible.com/). I'm also planning to use [GitOps](https://about.gitlab.com/topics/gitops/) ([Argo CD](https://argoproj.github.io/cd/)) for installing and updating the applications.
+My homelab project is set up as [Infrastructure as Code](https://en.wikipedia.org/wiki/Infrastructure_as_code) with [GitOps](https://about.gitlab.com/topics/gitops/). [OpenTofu](https://opentofu.org) creates the VMs on Proxmox, [Ansible](https://docs.ansible.com/) sets up the Kubernetes cluster on them, and [Argo CD](https://argoproj.github.io/cd/) deploys the applications from this repository.
 It can be used as a template for setting up your own and customizing it (_the IP addresses are there as a reference_).
 
 ## Overview
@@ -28,6 +28,7 @@ If you encounter any issues or have any suggestions, please feel free to open an
 - [x] Applications: Jellyfin, Home Assistant, Vaultwarden, Homepage, TrguiNG, etc.
 - [x] Automated VM provisioning on Proxmox with OpenTofu
 - [x] Automated Kubernetes installation with Ansible and kubeadm
+- [x] Installing and managing applications using GitOps (Argo CD)
 - [x] GPU passthrough and hardware transcoding (NVENC)
 - [x] Automated certificate management with a local CA
 - [x] Local DNS names (`*.home.arpa`) for exposed services
@@ -41,7 +42,6 @@ If you encounter any issues or have any suggestions, please feel free to open an
 
 Planned features:
 
-- [ ] Installing and managing applications using GitOps (Argo CD)
 - [ ] CI/CD platform (GitHub Actions)
 - [ ] Infrastructure testing
 - [ ] Automated version update (with approval)
@@ -73,7 +73,7 @@ Planned features:
     <tr>
         <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/ansible.svg" alt="Ansible"></td>
         <td><a href="https://docs.ansible.com/">Ansible</a></td>
-        <td>Sets up the nodes, the cluster, the platform services and the apps</td>
+        <td>Sets up the nodes, the cluster, the platform services and Argo CD</td>
     </tr>
     <tr>
         <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/ubuntu-linux.svg" alt="Ubuntu Server"></td>
@@ -98,7 +98,12 @@ Planned features:
     <tr>
         <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/helm.svg" alt="Helm"></td>
         <td><a href="https://helm.sh">Helm</a></td>
-        <td>Installs the platform services and the monitoring</td>
+        <td>Charts for the platform services, Argo CD and the monitoring</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/argo-cd.svg" alt="Argo CD"></td>
+        <td><a href="https://argoproj.github.io/cd/">Argo CD</a></td>
+        <td>Deploys the apps and the monitoring from the repository</td>
     </tr>
     <tr>
         <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/metallb.svg" alt="MetalLB"></td>
@@ -258,12 +263,17 @@ Planned features:
         <td>MetalLB, Traefik, NFS provisioner, NVIDIA device plugin, cert-manager</td>
     </tr>
     <tr>
-        <td><a href="ansible/apps.yml"><code>ansible/apps.yml</code></a></td>
-        <td>Applications</td>
+        <td><a href="ansible/argocd.yml"><code>ansible/argocd.yml</code></a></td>
+        <td>Argo CD and its root Application</td>
     </tr>
     <tr>
         <td><a href="ansible/roles/"><code>ansible/roles/</code></a></td>
         <td>Installing prerequisites for the specific roles</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/argo-cd.svg" alt="Argo CD"></td>
+        <td><a href="k8s/argocd/"><code>k8s/argocd/</code></a></td>
+        <td>Values for Argo CD, and one Application file per app</td>
     </tr>
     <tr>
         <td rowspan="4"><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/kubernetes.svg" alt="Kubernetes"></td>
@@ -340,6 +350,12 @@ Planned features:
         <td><a href="https://grafana.com/oss/grafana/">Grafana</a></td>
         <td><a href="https://grafana.home.arpa"><code>https://grafana.home.arpa</code></a></td>
         <td>Dashboards for nodes, pods and the cluster, with torrent alerts to Discord</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/argo-cd.svg" alt="Argo CD"></td>
+        <td><a href="https://argoproj.github.io/cd/">Argo CD</a></td>
+        <td><a href="https://argocd.home.arpa"><code>https://argocd.home.arpa</code></a></td>
+        <td>Deploys the apps and shows when something is different in the cluster</td>
     </tr>
     <tr>
         <td><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/vaultwarden-light.svg"><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/vaultwarden.svg" alt="Vaultwarden"></picture></td>
@@ -446,6 +462,8 @@ A few things that needed some head scratching to figure out:
 
 - An `emptyDir` volume sits on the node's root disk, so the pod's `ephemeral-storage` limit has to be higher than its `sizeLimit`. And when `k8s-w-4` joined the cluster, nothing shifted over on its own because Kubernetes doesn't move pods that are already running. `k8s-w-1` and `k8s-w-2` just stayed short on RAM until I restarted some deployments and let them reschedule onto the new node. It's also still just a single control plane VM (`k8s-cp-1`) on one Proxmox host, so it doesn't give real availability, just a quick rebuild when I need to recover from something.
 
+- Argo CD ignores `EndpointSlice` objects by default, so I had to set my own `resource.exclusions` for it to manage the one behind the power button. The kube-prometheus-stack chart also makes a new token for the Grafana image renderer on every render, so it would never be in sync without a secret. Deleting an Application on the Argo CD page deletes the running app too, unless you pick Non-cascading.
+
 ### Networking & DNS
 
 - Pods inherit `home.arpa` as a DNS search domain, so a MikroTik wildcard like `.*\.home\.arpa` also matches `external-name.com.home.arpa` and sends external lookups (like metadata fetches) to Traefik. Restricting the regex to single labels (`^[a-z0-9-]+\.home\.arpa$`) fixes it. Setting `ndots: 1` on a pod also works around it, though that breaks short names like `loki.monitoring`.
@@ -470,4 +488,4 @@ A few things that needed some head scratching to figure out:
 ### Ansible & Git
 
 - Ansible handlers don't run when a play fails, so anything that needs to be active right away (like `net.ipv4.ip_forward`) gets applied directly with `ansible.posix.sysctl`.
-- Git on Windows can turn LF line endings into CRLF and break bash scripts, so `.gitattributes` forces LF for `*.sh` and `power/`.
+- Git on Windows can turn LF line endings into CRLF and break bash scripts, so `.gitattributes` forces LF for `*.sh`, `power/` and the code of the bots.
