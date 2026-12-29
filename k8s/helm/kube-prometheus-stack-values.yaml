@@ -1,5 +1,4 @@
-# release is "kps" in monitoring, upgrade with:
-# helm upgrade kps prometheus-community/kube-prometheus-stack --version 94.7.1 -n monitoring -f k8s/helm/kube-prometheus-stack-values.yaml --wait
+# argo cd deploys this, the chart version is in k8s/argocd/apps/kps.yaml
 # no metrics-server, so kubectl top doesn't work (use grafana)
 prometheus:
   prometheusSpec:
@@ -39,6 +38,8 @@ grafana:
     enabled: true
     storageClassName: nfs
     size: 2Gi
+    annotations:
+      argocd.argoproj.io/sync-options: Prune=false,Delete=false # the alert rules and the discord contact point are only stored here
   ingress:
     enabled: true
     ingressClassName: traefik
@@ -64,6 +65,7 @@ grafana:
         allowUiUpdates: true
   imageRenderer:
     enabled: true
+    existingSecret: grafana-renderer
     image:
       tag: v5.12.14
       pullPolicy: IfNotPresent

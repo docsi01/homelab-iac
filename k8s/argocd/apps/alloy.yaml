@@ -1,0 +1,23 @@
+# the name has to stay the same as the old helm release, the chart names everything after it
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alloy
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: alloy
+      targetRevision: 1.17.0
+      helm:
+        valueFiles:
+          - $values/k8s/helm/alloy-values.yaml
+    # only here for the values file above
+    - repoURL: https://github.com/docsi01/homelab-iac.git
+      targetRevision: master
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  # no automated sync yet

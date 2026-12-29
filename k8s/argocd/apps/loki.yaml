@@ -1,0 +1,23 @@
+# the name has to stay the same as the old helm release, the chart names everything after it
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://grafana-community.github.io/helm-charts
+      chart: loki
+      targetRevision: 22.8.0
+      helm:
+        valueFiles:
+          - $values/k8s/helm/loki-values.yaml
+    # only here for the values file above
+    - repoURL: https://github.com/docsi01/homelab-iac.git
+      targetRevision: master
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  # no automated sync yet

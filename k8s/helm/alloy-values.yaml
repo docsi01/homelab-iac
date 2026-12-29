@@ -1,20 +1,19 @@
+# argo cd deploys this, the chart version is in k8s/argocd/apps/alloy.yaml
 # ships pod logs + the systemd journal of every node to loki
-# release is "alloy" in monitoring, upgrade with:
-# helm upgrade alloy grafana/alloy --version 1.17.0 -n monitoring -f k8s/helm/alloy-values.yaml --wait
 crds:
   create: false
 
 alloy:
   enableReporting: false
-  storagePath: /var/lib/alloy   # remembers how far it has read, on the node so restarts don't resend logs
+  storagePath: /var/lib/alloy # remembers how far it has read, on the node so restarts don't resend logs
   mounts:
     varlog: true
     extra:
       - name: positions
         mountPath: /var/lib/alloy
   resources:
-    requests: {cpu: 50m, memory: 352Mi}
-    limits: {memory: 384Mi}
+    requests: { cpu: 50m, memory: 352Mi }
+    limits: { memory: 384Mi }
   configMap:
     content: |
       // ---- pod logs ----
