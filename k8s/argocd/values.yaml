@@ -5,6 +5,17 @@ configs:
     server.insecure: true # for traefik
   cm:
     kustomize.buildOptions: --load-restrictor LoadRestrictionsNone # bot folders use code from bot/ and bot_poe2/, which is outside the ArgoCD repo
+    resource.exclusions: |
+      - apiGroups: [""]
+        kinds: [Endpoints]
+      - apiGroups: [coordination.k8s.io]
+        kinds: [Lease]
+      - apiGroups: [authentication.k8s.io, authorization.k8s.io]
+        kinds: [SelfSubjectReview, TokenReview, LocalSubjectAccessReview, SelfSubjectAccessReview, SelfSubjectRulesReview, SubjectAccessReview]
+      - apiGroups: [certificates.k8s.io]
+        kinds: [CertificateSigningRequest]
+      - apiGroups: [cert-manager.io]
+        kinds: [CertificateRequest]
 server:
   ingress:
     enabled: true

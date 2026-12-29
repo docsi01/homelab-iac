@@ -16,11 +16,12 @@
         state: directory
         mode: "0755"
 
-    - name: Copy the Argo CD values to the control plane
+    - name: Copy the Argo CD files to the control plane
       ansible.builtin.copy:
-        src: "{{ argocd_dir }}/values.yaml"
-        dest: /opt/argocd/values.yaml
+        src: "{{ argocd_dir }}/{{ item }}"
+        dest: "/opt/argocd/{{ item }}"
         mode: "0644"
+      loop: [values.yaml, root.yaml]
 
     - name: Add the Argo helm repository
       ansible.builtin.command: helm repo add argo https://argoproj.github.io/argo-helm --force-update
@@ -37,3 +38,9 @@
         kubectl -n argocd wait certificate/argocd-server-tls
         --for=condition=Ready --timeout=120s
       changed_when: false
+
+    # argo cd reads the apps from github, so k8s/argocd/apps has to be pushed before this
+    - name: Root Application
+      ansible.builtin.command: kubectl apply -f /opt/argocd/root.yaml
+      register: root_app
+      changed_when: "'unchanged' not in root_app.stdout"

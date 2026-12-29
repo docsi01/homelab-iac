@@ -1,0 +1,15 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: trguing
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/docsi01/homelab-iac.git
+    targetRevision: master
+    path: k8s/apps/trguing
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: trguing
+  # no syncPolicy yet, so nothing changes until I press Sync

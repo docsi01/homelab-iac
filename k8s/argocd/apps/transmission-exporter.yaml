@@ -1,0 +1,15 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: transmission-exporter
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/docsi01/homelab-iac.git
+    targetRevision: master
+    path: k8s/apps/transmission-exporter
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  # no syncPolicy yet, so nothing changes until I press Sync
