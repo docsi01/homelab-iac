@@ -1,0 +1,16 @@
+# load the dashboards with: kubectl apply -k k8s/helm/dashboards
+# edits on grafana have to be exported manually to the json files
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+configMapGenerator:
+  - name: grafana-dashboard-homelab-vitals
+    files:
+      - homelab-vitals.json
+  - name: grafana-dashboard-pod-memory
+    files:
+      - pod-memory.json
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"

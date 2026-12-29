@@ -276,7 +276,7 @@ Planned features:
     </tr>
     <tr>
         <td><a href="k8s/helm/"><code>k8s/helm/</code></a></td>
-        <td>Values for the charts (kube-prometheus-stack, Loki, Alloy)</td>
+        <td>Values for the charts (kube-prometheus-stack, Loki, Alloy) and dashboards</td>
     </tr>
     <tr>
         <td><a href="k8s/archive/"><code>k8s/archive/</code></a></td>
@@ -399,6 +399,10 @@ Traefik address `192.168.88.100`_
 | Grafana dashboard with vitals for nodes, pods and the cluster |
 | :-----------------------------------------------------------: |
 |    ![grafana-vitals](docs/screenshots/grafana-vitals.png)     |
+
+|       Grafana dashboard with pod memory and suggestions        |
+| :------------------------------------------------------------: |
+| ![grafana-pod-memory](docs/screenshots/grafana-pod-memory.png) |
 
 |             Uptime Kuma status page              |
 | :----------------------------------------------: |

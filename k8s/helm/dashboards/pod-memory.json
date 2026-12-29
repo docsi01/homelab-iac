@@ -1,0 +1,1548 @@
+{
+  "apiVersion": "dashboard.grafana.app/v2",
+  "kind": "Dashboard",
+  "metadata": {
+    "name": "pod-memory",
+    "namespace": "default",
+    "uid": "90b24146-22e6-46e1-88cd-8cd072036db2",
+    "resourceVersion": "1798561793716992",
+    "generation": 4,
+    "creationTimestamp": "2026-12-29T16:21:32Z",
+    "labels": {
+      "grafana.app/deprecatedInternalID": "3240908673433600"
+    },
+    "annotations": {
+      "grafana.app/createdBy": "access-policy:service",
+      "grafana.app/managedBy": "classic-file-provisioning",
+      "grafana.app/managerAllowsEdits": "true",
+      "grafana.app/managerId": "sidecarProvider",
+      "grafana.app/saved-from-ui": "Grafana v13.4.0 (e360c799ed)",
+      "grafana.app/sourceChecksum": "4cb096cc65ab769ce543cfb3f891547f",
+      "grafana.app/sourcePath": "/tmp/dashboards/pod-memory.json",
+      "grafana.app/sourceTimestamp": "1798561337000",
+      "grafana.app/updatedBy": "user:dg6v3axu4r5dsa",
+      "grafana.app/updatedTimestamp": "2026-12-29T16:29:53Z"
+    }
+  },
+  "spec": {
+    "annotations": [
+      {
+        "kind": "AnnotationQuery",
+        "spec": {
+          "query": {
+            "kind": "DataQuery",
+            "group": "grafana",
+            "version": "v0",
+            "datasource": {
+              "name": "-- Grafana --"
+            },
+            "spec": {}
+          },
+          "enable": true,
+          "hide": true,
+          "iconColor": "rgba(0, 211, 255, 1)",
+          "name": "Annotations & Alerts",
+          "builtIn": true
+        }
+      }
+    ],
+    "cursorSync": "Off",
+    "editable": true,
+    "elements": {
+      "panel-1": {
+        "kind": "Panel",
+        "spec": {
+          "id": 1,
+          "title": "Close to their limit",
+          "description": "Peak is over 80% of the limit. A container that reaches its limit gets killed.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "count((((max by(namespace,container)(max_over_time(container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) / on(namespace,container) (max by(namespace,container)(kube_pod_container_resource_limits{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) > 0.8) unless on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\",namespace=~\"kube-system|kube-flannel\"} == 1))) or vector(0)",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.4.0",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "auto",
+                "orientation": "auto",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                },
+                "showPercentChange": false,
+                "textMode": "auto",
+                "wideLayout": true
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "none",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      },
+                      {
+                        "value": 1,
+                        "color": "red"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
+      "panel-2": {
+        "kind": "Panel",
+        "spec": {
+          "id": 2,
+          "title": "Request too low",
+          "description": "Typical use is more than 10% over the request.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "count((((max by(namespace,container)(quantile_over_time(0.95, container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) / on(namespace,container) (max by(namespace,container)(kube_pod_container_resource_requests{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) > 1.1) unless on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\",namespace=~\"kube-system|kube-flannel\"} == 1))) or vector(0)",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.4.0",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "auto",
+                "orientation": "auto",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                },
+                "showPercentChange": false,
+                "textMode": "auto",
+                "wideLayout": true
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "none",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      },
+                      {
+                        "value": 1,
+                        "color": "orange"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
+      "panel-3": {
+        "kind": "Panel",
+        "spec": {
+          "id": 3,
+          "title": "Request too high",
+          "description": "Typical use is under half of the request, and at least 100 MiB would be freed.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "count(((((max by(namespace,container)(quantile_over_time(0.95, container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) / on(namespace,container) (max by(namespace,container)(kube_pod_container_resource_requests{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) < 0.5) and on(namespace,container) ((max by(namespace,container)(kube_pod_container_resource_requests{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) - on(namespace,container) (max by(namespace,container)(quantile_over_time(0.95, container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) > 104857600)) unless on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\",namespace=~\"kube-system|kube-flannel\"} == 1))) or vector(0)",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.4.0",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "auto",
+                "orientation": "auto",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                },
+                "showPercentChange": false,
+                "textMode": "auto",
+                "wideLayout": true
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "none",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      },
+                      {
+                        "value": 1,
+                        "color": "blue"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
+      "panel-4": {
+        "kind": "Panel",
+        "spec": {
+          "id": 4,
+          "title": "Killed for memory",
+          "description": "Containers whose last stop in this period was an out-of-memory kill.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "count(max by(namespace,container)(max_over_time(kube_pod_container_status_last_terminated_reason{reason=\"OOMKilled\",namespace=~\"$namespace\"}[$window])) == 1) or vector(0)",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.4.0",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "auto",
+                "orientation": "auto",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "fields": "",
+                  "values": false
+                },
+                "showPercentChange": false,
+                "textMode": "auto",
+                "wideLayout": true
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "none",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      },
+                      {
+                        "value": 1,
+                        "color": "red"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
+      "panel-5": {
+        "kind": "Panel",
+        "spec": {
+          "id": 5,
+          "title": "Memory per container",
+          "description": "Typical is the 95th percentile and Peak is the highest value in the chosen period. The suggested request is typical + 10%, the suggested limit is peak + 50%. Kubernetes' own pods get no advice. If there are more pods of the same kind, the biggest one counts. Click a container to see it in the chart below.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "(((max by(namespace,container)(max_over_time(container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\",namespace=~\"kube-system|kube-flannel\"} == 1)) * 0 - 1) or ((((max by(namespace,container)(max_over_time(container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) / on(namespace,container) (max by(namespace,container)(kube_pod_container_resource_limits{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) > 0.8) unless on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\",namespace=~\"kube-system|kube-flannel\"} == 1)) * 0 + 4) or ((((max by(namespace,container)(quantile_over_time(0.95, container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) / on(namespace,container) (max by(namespace,container)(kube_pod_container_resource_requests{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) > 1.1) unless on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\",namespace=~\"kube-system|kube-flannel\"} == 1)) * 0 + 3) or (((((max by(namespace,container)(quantile_over_time(0.95, container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) / on(namespace,container) (max by(namespace,container)(kube_pod_container_resource_requests{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) < 0.5) and on(namespace,container) ((max by(namespace,container)(kube_pod_container_resource_requests{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) - on(namespace,container) (max by(namespace,container)(quantile_over_time(0.95, container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) > 104857600)) unless on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\",namespace=~\"kube-system|kube-flannel\"} == 1)) * 0 + 2) or ((((max by(namespace,container)(max_over_time(container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) unless on(namespace,container) (max by(namespace,container)(kube_pod_container_resource_limits{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1))) unless on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\",namespace=~\"kube-system|kube-flannel\"} == 1)) * 0 + 1) or ((max by(namespace,container)(max_over_time(container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) * 0)",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "(max by(namespace,container)(container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1))",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "B",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "(max by(namespace,container)(quantile_over_time(0.95, container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1))",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "C",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "(max by(namespace,container)(max_over_time(container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1))",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "D",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "(max by(namespace,container)(kube_pod_container_resource_requests{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1))",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "E",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "(max by(namespace,container)(kube_pod_container_resource_limits{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1))",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "F",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "(max by(namespace,container)(max_over_time(container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) / on(namespace,container) (max by(namespace,container)(kube_pod_container_resource_limits{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1))",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "G",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "clamp_min(ceil((max by(namespace,container)(quantile_over_time(0.95, container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) * 1.1 / 33554432) * 33554432, 33554432) and on(namespace,container) ((((max by(namespace,container)(quantile_over_time(0.95, container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) / on(namespace,container) (max by(namespace,container)(kube_pod_container_resource_requests{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) > 1.1) unless on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\",namespace=~\"kube-system|kube-flannel\"} == 1)) or ((((max by(namespace,container)(quantile_over_time(0.95, container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) / on(namespace,container) (max by(namespace,container)(kube_pod_container_resource_requests{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) < 0.5) and on(namespace,container) ((max by(namespace,container)(kube_pod_container_resource_requests{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) - on(namespace,container) (max by(namespace,container)(quantile_over_time(0.95, container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) > 104857600)) unless on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\",namespace=~\"kube-system|kube-flannel\"} == 1)))",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "H",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "clamp_min(ceil((max by(namespace,container)(max_over_time(container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) * 1.5 / 67108864) * 67108864, 67108864) and on(namespace,container) ((((max by(namespace,container)(max_over_time(container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) / on(namespace,container) (max by(namespace,container)(kube_pod_container_resource_limits{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) > 0.8) unless on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\",namespace=~\"kube-system|kube-flannel\"} == 1)) or (((max by(namespace,container)(max_over_time(container_memory_working_set_bytes{container!=\"\",image!=\"\",namespace=~\"$namespace\"}[$window])) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1)) unless on(namespace,container) (max by(namespace,container)(kube_pod_container_resource_limits{resource=\"memory\",namespace=~\"$namespace\"}) and on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\"} == 1))) unless on(namespace,container) max by(namespace,container)(kube_pod_container_status_running{namespace=~\"$namespace\",namespace=~\"kube-system|kube-flannel\"} == 1)))",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "I",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [
+                {
+                  "kind": "Transformation",
+                  "group": "merge",
+                  "spec": {
+                    "options": {}
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "organize",
+                  "spec": {
+                    "options": {
+                      "excludeByName": {
+                        "Time": true
+                      },
+                      "indexByName": {
+                        "Value #A": 2,
+                        "Value #B": 3,
+                        "Value #C": 4,
+                        "Value #D": 5,
+                        "Value #E": 7,
+                        "Value #F": 9,
+                        "Value #G": 6,
+                        "Value #H": 8,
+                        "Value #I": 10,
+                        "container": 1,
+                        "namespace": 0
+                      },
+                      "renameByName": {
+                        "Value #A": "Suggestion",
+                        "Value #B": "Now",
+                        "Value #C": "Typical",
+                        "Value #D": "Peak",
+                        "Value #E": "Request",
+                        "Value #F": "Limit",
+                        "Value #G": "Peak / limit",
+                        "Value #H": "Suggested request",
+                        "Value #I": "Suggested limit",
+                        "container": "Container",
+                        "namespace": "Namespace"
+                      }
+                    }
+                  }
+                }
+              ],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "table",
+            "version": "13.4.0",
+            "spec": {
+              "options": {
+                "cellHeight": "sm",
+                "showHeader": true,
+                "showRowNumbers": false,
+                "sortBy": [
+                  {
+                    "desc": true,
+                    "displayName": "Suggestion"
+                  }
+                ],
+                "zebraStriping": false
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "bytes",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      },
+                      {
+                        "value": 80,
+                        "color": "red"
+                      }
+                    ]
+                  },
+                  "noValue": "-",
+                  "custom": {
+                    "align": "auto",
+                    "cellOptions": {
+                      "type": "auto"
+                    },
+                    "filterable": false,
+                    "footer": {
+                      "reducers": []
+                    },
+                    "inspect": false
+                  }
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Suggestion"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "none"
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 140
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-text"
+                        }
+                      },
+                      {
+                        "id": "mappings",
+                        "value": [
+                          {
+                            "options": {
+                              "0": {
+                                "color": "green",
+                                "index": 4,
+                                "text": "✓ OK"
+                              },
+                              "1": {
+                                "color": "text",
+                                "index": 3,
+                                "text": "○ No limit set"
+                              },
+                              "2": {
+                                "color": "blue",
+                                "index": 2,
+                                "text": "▼ Lower request"
+                              },
+                              "3": {
+                                "color": "orange",
+                                "index": 1,
+                                "text": "▲ Raise request"
+                              },
+                              "4": {
+                                "color": "red",
+                                "index": 0,
+                                "text": "▲ Raise limit"
+                              },
+                              "-1": {
+                                "color": "text",
+                                "index": 5,
+                                "text": "System, leave it"
+                              }
+                            },
+                            "type": "value"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Peak / limit"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "percentunit"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 0
+                      },
+                      {
+                        "id": "min",
+                        "value": 0
+                      },
+                      {
+                        "id": "max",
+                        "value": 1
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "mode": "basic",
+                          "type": "gauge",
+                          "valueDisplayMode": "text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "thresholds"
+                        }
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "blue",
+                              "value": 0
+                            },
+                            {
+                              "color": "orange",
+                              "value": 0.8
+                            },
+                            {
+                              "color": "red",
+                              "value": 0.95
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 135
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Namespace"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 135
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Now"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 75
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Typical"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 75
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Peak"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 80
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Request"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 85
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Limit"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 85
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Suggested request"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 145
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Suggested limit"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 125
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Container"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.minWidth",
+                        "value": 170
+                      },
+                      {
+                        "id": "links",
+                        "value": [
+                          {
+                            "title": "Show in the chart below",
+                            "url": "/d/pod-memory?${__url_time_range}&${namespace:queryparam}&${window:queryparam}&var-chart_ns=${__data.fields.Namespace}&var-chart_container=${__data.fields.Container}"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "panel-7": {
+        "kind": "Panel",
+        "spec": {
+          "id": 7,
+          "title": "Room on the nodes",
+          "description": "Share of the memory pods can use on each node. Requested decides if a new pod still fits. Limits can go over 100%, that only means not every pod can reach its limit at the same time.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "max by(node)(kube_node_status_allocatable{resource=\"memory\"})",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "sum by(node)(container_memory_working_set_bytes{container!=\"\",image!=\"\"}) / on(node) max by(node)(kube_node_status_allocatable{resource=\"memory\"})",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "B",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "sum by(node)(kube_pod_container_resource_requests{resource=\"memory\"} * on(namespace,pod) group_left() (max by(namespace,pod)(kube_pod_status_phase{phase=~\"Running|Pending\"}) == 1)) / on(node) max by(node)(kube_node_status_allocatable{resource=\"memory\"})",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "C",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "prometheus",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "prometheus"
+                      },
+                      "spec": {
+                        "expr": "sum by(node)(kube_pod_container_resource_limits{resource=\"memory\"} * on(namespace,pod) group_left() (max by(namespace,pod)(kube_pod_status_phase{phase=~\"Running|Pending\"}) == 1)) / on(node) max by(node)(kube_node_status_allocatable{resource=\"memory\"})",
+                        "format": "table",
+                        "instant": true,
+                        "range": false
+                      }
+                    },
+                    "refId": "D",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [
+                {
+                  "kind": "Transformation",
+                  "group": "merge",
+                  "spec": {
+                    "options": {}
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "organize",
+                  "spec": {
+                    "options": {
+                      "excludeByName": {
+                        "Time": true
+                      },
+                      "indexByName": {
+                        "Value #A": 1,
+                        "Value #B": 2,
+                        "Value #C": 3,
+                        "Value #D": 4,
+                        "node": 0
+                      },
+                      "renameByName": {
+                        "Value #A": "Total",
+                        "Value #B": "Used by pods",
+                        "Value #C": "Requested",
+                        "Value #D": "Limits",
+                        "node": "Node"
+                      }
+                    }
+                  }
+                }
+              ],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "table",
+            "version": "13.4.0",
+            "spec": {
+              "options": {
+                "cellHeight": "sm",
+                "showHeader": true,
+                "showRowNumbers": false,
+                "sortBy": [
+                  {
+                    "desc": false,
+                    "displayName": "Node"
+                  }
+                ],
+                "zebraStriping": false
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "bytes",
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      },
+                      {
+                        "value": 80,
+                        "color": "red"
+                      }
+                    ]
+                  },
+                  "noValue": "-",
+                  "custom": {
+                    "align": "auto",
+                    "cellOptions": {
+                      "type": "auto"
+                    },
+                    "footer": {
+                      "reducers": []
+                    },
+                    "inspect": false
+                  }
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Used by pods"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "percentunit"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 0
+                      },
+                      {
+                        "id": "min",
+                        "value": 0
+                      },
+                      {
+                        "id": "max",
+                        "value": 1
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "mode": "basic",
+                          "type": "gauge",
+                          "valueDisplayMode": "text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "thresholds"
+                        }
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "blue",
+                              "value": 0
+                            },
+                            {
+                              "color": "orange",
+                              "value": 0.8
+                            },
+                            {
+                              "color": "red",
+                              "value": 0.95
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Requested"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "percentunit"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 0
+                      },
+                      {
+                        "id": "min",
+                        "value": 0
+                      },
+                      {
+                        "id": "max",
+                        "value": 1
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "mode": "basic",
+                          "type": "gauge",
+                          "valueDisplayMode": "text"
+                        }
+                      },
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "thresholds"
+                        }
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "blue",
+                              "value": 0
+                            },
+                            {
+                              "color": "orange",
+                              "value": 0.8
+                            },
+                            {
+                              "color": "red",
+                              "value": 0.95
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Limits"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "percentunit"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 0
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 70
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Total"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 80
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Node"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 85
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "layout": {
+      "kind": "GridLayout",
+      "spec": {
+        "items": [
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 4,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-1"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 4,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-2"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 12,
+              "y": 0,
+              "width": 6,
+              "height": 4,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-3"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 18,
+              "y": 0,
+              "width": 6,
+              "height": 4,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-4"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 0,
+              "y": 4,
+              "width": 24,
+              "height": 17,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-5"
+              }
+            }
+          },
+          {
+            "kind": "GridLayoutItem",
+            "spec": {
+              "x": 0,
+              "y": 21,
+              "width": 24,
+              "height": 10,
+              "element": {
+                "kind": "ElementReference",
+                "name": "panel-7"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "links": [],
+    "liveNow": false,
+    "preload": false,
+    "tags": [
+      "homelab"
+    ],
+    "timeSettings": {
+      "timezone": "browser",
+      "from": "now-24h",
+      "to": "now",
+      "autoRefresh": "5m",
+      "autoRefreshIntervals": [
+        "5s",
+        "10s",
+        "30s",
+        "1m",
+        "5m",
+        "15m",
+        "30m",
+        "1h",
+        "2h",
+        "1d"
+      ],
+      "hideTimepicker": false,
+      "fiscalYearStartMonth": 0
+    },
+    "title": "Pod memory",
+    "variables": [
+      {
+        "kind": "CustomVariable",
+        "spec": {
+          "name": "window",
+          "query": "1d,3d,7d,14d",
+          "current": {
+            "text": "7d",
+            "value": "7d"
+          },
+          "options": [
+            {
+              "selected": false,
+              "text": "1d",
+              "value": "1d"
+            },
+            {
+              "selected": false,
+              "text": "3d",
+              "value": "3d"
+            },
+            {
+              "selected": true,
+              "text": "7d",
+              "value": "7d"
+            },
+            {
+              "selected": false,
+              "text": "14d",
+              "value": "14d"
+            }
+          ],
+          "multi": false,
+          "includeAll": false,
+          "label": "Look back",
+          "hide": "dontHide",
+          "skipUrlSync": false,
+          "allowCustomValue": true,
+          "valuesFormat": "csv"
+        }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
+          "name": "namespace",
+          "current": {
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
+          },
+          "label": "Namespace",
+          "hide": "dontHide",
+          "refresh": "onTimeRangeChanged",
+          "skipUrlSync": false,
+          "query": {
+            "kind": "DataQuery",
+            "group": "prometheus",
+            "version": "v0",
+            "datasource": {
+              "name": "prometheus"
+            },
+            "spec": {
+              "query": "label_values(kube_pod_container_info, namespace)",
+              "refId": "namespace"
+            }
+          },
+          "regex": "",
+          "regexApplyTo": "value",
+          "sort": "alphabeticalAsc",
+          "definition": "label_values(kube_pod_container_info, namespace)",
+          "options": [],
+          "multi": true,
+          "includeAll": true,
+          "allValue": ".*",
+          "allowCustomValue": true
+        }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
+          "name": "chart_ns",
+          "current": {
+            "text": "homelab-bot",
+            "value": "homelab-bot"
+          },
+          "label": "Chart namespace",
+          "hide": "dontHide",
+          "refresh": "onTimeRangeChanged",
+          "skipUrlSync": false,
+          "query": {
+            "kind": "DataQuery",
+            "group": "prometheus",
+            "version": "v0",
+            "datasource": {
+              "name": "prometheus"
+            },
+            "spec": {
+              "query": "label_values(kube_pod_container_info, namespace)",
+              "refId": "chart_ns"
+            }
+          },
+          "regex": "",
+          "regexApplyTo": "value",
+          "sort": "alphabeticalAsc",
+          "definition": "label_values(kube_pod_container_info, namespace)",
+          "options": [],
+          "multi": false,
+          "includeAll": false,
+          "allowCustomValue": true
+        }
+      },
+      {
+        "kind": "QueryVariable",
+        "spec": {
+          "name": "chart_container",
+          "current": {
+            "text": "bot",
+            "value": "bot"
+          },
+          "label": "Chart container",
+          "hide": "dontHide",
+          "refresh": "onTimeRangeChanged",
+          "skipUrlSync": false,
+          "query": {
+            "kind": "DataQuery",
+            "group": "prometheus",
+            "version": "v0",
+            "datasource": {
+              "name": "prometheus"
+            },
+            "spec": {
+              "query": "label_values(kube_pod_container_info{namespace=\"$chart_ns\"}, container)",
+              "refId": "chart_container"
+            }
+          },
+          "regex": "",
+          "regexApplyTo": "value",
+          "sort": "alphabeticalAsc",
+          "definition": "label_values(kube_pod_container_info{namespace=\"$chart_ns\"}, container)",
+          "options": [],
+          "multi": false,
+          "includeAll": false,
+          "allowCustomValue": true
+        }
+      }
+    ],
+    "preferences": {
+      "layout": {
+        "kind": "GridLayout",
+        "spec": {
+          "items": []
+        }
+      }
+    }
+  }
+}

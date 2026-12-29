@@ -45,7 +45,7 @@ metadata:
 spec:
   replicas: 1
   strategy:
-    type: Recreate          # never two bots with the same token at once
+    type: Recreate # never two bots with the same token at once
   selector:
     matchLabels:
       app: homelab-bot
@@ -82,7 +82,7 @@ spec:
               value: http://jellyfin.jellyfin.svc.cluster.local:8096
           envFrom:
             - secretRef:
-                name: bot-secrets   # DISCORD_TOKEN, GUILD_ID, ALLOWED_USER_IDS, JELLYFIN_API_KEY
+                name: bot-secrets # DISCORD_TOKEN, GUILD_ID, ALLOWED_USER_IDS, JELLYFIN_API_KEY
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -92,7 +92,7 @@ spec:
               cpu: 50m
               memory: 128Mi
             limits:
-              memory: 256Mi
+              memory: 320Mi
           volumeMounts:
             - name: code
               mountPath: /app

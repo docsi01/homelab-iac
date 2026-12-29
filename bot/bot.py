@@ -17,11 +17,11 @@ import os
 from datetime import datetime, timezone
 
 import discord
-import httpx
+import httpx # type: ignore
 from discord import app_commands
 from dotenv import load_dotenv
-from kubernetes import client as k8s
-from kubernetes import config as k8s_config
+from kubernetes import client as k8s # type: ignore
+from kubernetes import config as k8s_config # type: ignore
 
 load_dotenv()
 

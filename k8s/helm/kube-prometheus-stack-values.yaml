@@ -13,8 +13,8 @@ prometheus:
         static_configs:
           - targets: ["192.168.88.43:9100"]
     resources:
-      requests: {cpu: 200m, memory: 1Gi}
-      limits: {memory: 2Gi}
+      requests: { cpu: 200m, memory: 1Gi }
+      limits: { memory: 2Gi }
     storageSpec:
       volumeClaimTemplate:
         spec:
@@ -25,7 +25,7 @@ prometheus:
               storage: 20Gi
 
 alertmanager:
-  enabled: false   # add later with notifications
+  enabled: false # grafana has its own
 
 grafana:
   grafana.ini:
@@ -44,7 +44,7 @@ grafana:
     ingressClassName: traefik
     annotations:
       cert-manager.io/cluster-issuer: homelab-ca
-      cert-manager.io/usages: "digital signature,key encipherment,server auth"   # iphones refuse certs without server auth
+      cert-manager.io/usages: "digital signature,key encipherment,server auth" # iphones refuse certs without server auth
       traefik.ingress.kubernetes.io/router.entrypoints: websecure
     hosts: [grafana.home.arpa]
     tls:
@@ -61,17 +61,17 @@ grafana:
   sidecar:
     dashboards:
       provider:
-        allowUiUpdates: true # ui saves can get overwritten by the configmap on a grafana restart, paste the export into dashboards/homelab-vitals.json as backup
+        allowUiUpdates: true
   imageRenderer:
     enabled: true
     image:
       tag: v5.12.14
       pullPolicy: IfNotPresent
     resources:
-      requests: {cpu: 100m, memory: 256Mi}
-      limits: {memory: 1Gi}
+      requests: { cpu: 100m, memory: 448Mi }
+      limits: { memory: 1Gi }
 
-kubeEtcd: {enabled: false}
-kubeScheduler: {enabled: false}
-kubeControllerManager: {enabled: false}
-kubeProxy: {enabled: false}
+kubeEtcd: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeProxy: { enabled: false }

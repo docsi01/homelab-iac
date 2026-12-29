@@ -13,7 +13,7 @@ alloy:
       - name: positions
         mountPath: /var/lib/alloy
   resources:
-    requests: {cpu: 50m, memory: 128Mi}
+    requests: {cpu: 50m, memory: 352Mi}
     limits: {memory: 384Mi}
   configMap:
     content: |
