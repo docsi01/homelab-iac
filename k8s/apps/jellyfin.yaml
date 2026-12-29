@@ -29,11 +29,6 @@ spec:
       runtimeClassName: nvidia
       nodeSelector:
         kubernetes.io/hostname: k8s-w-3
-      tolerations:
-        - key: workload
-          operator: Equal
-          value: pdf
-          effect: NoSchedule
       # home.arpa search domain + MikroTik wildcard would hijack external lookups
       dnsConfig:
         options:

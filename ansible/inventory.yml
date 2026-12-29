@@ -15,8 +15,7 @@ all:
           ansible_host: 192.168.88.122
         k8s-w-3:
           ansible_host: 192.168.88.123
-          node_labels: ["workload=pdf"]
-          node_taints: ["workload=pdf:NoSchedule"]
+          node_labels: ["gpu=nvidia"]
         k8s-w-4:
           ansible_host: 192.168.88.124
     k8s:

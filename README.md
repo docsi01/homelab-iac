@@ -1,519 +1,431 @@
-# homelab-iac
+# **Docsi's homelab**
 
-Infrastructure as Code for my Proxmox + Kubernetes homelab. The whole cluster is rebuilt
-from this repository, starting from a bare Proxmox host:
+This homelab project is based on the concept of [Infrastructure as Code](https://en.wikipedia.org/wiki/Infrastructure_as_code), with [GitOps](https://about.gitlab.com/topics/gitops/) automation planned for provisioning, operating, and updating self-hosted services.
+It can be used as a template for setting up your own and customizing it (_the IP addresses are there as a reference_).
 
-```
-OpenTofu  ->  creates the VMs
-Ansible   ->  turns the VMs into a Kubernetes cluster and installs platform services and apps
-```
+## Overview
 
-![Homepage dashboard](docs/screenshots/homepage.png)
-
-## Stack
-
-| Layer             | Tool                              | What it does                                                                                                                   |
-| ----------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Virtual machines  | OpenTofu + `bpg/proxmox` provider | Downloads the Ubuntu 24.04 cloud image and creates every VM from a single node map, with cloud-init (user, SSH key, static IP) |
-| Node setup        | Ansible (`site.yml`)              | Kernel settings, containerd, kubeadm/kubelet/kubectl, `nfs-common`, QEMU guest agent                                           |
-| Cluster bootstrap | Ansible (`bootstrap.yml`)         | `kubeadm init`, flannel CNI, worker join, node labels and taints                                                               |
-| Scratch disk      | Ansible (`scratch.yml`)           | Formats and mounts the HDD-backed disk on the GPU worker for Jellyfin transcodes                                               |
-| Remote access     | Ansible (`tailscale.yml`)         | Tailscale subnet router on the control plane, advertising the LAN to my other devices                                          |
-| GPU node          | Ansible (`gpu.yml`)               | NVIDIA driver (580 branch) and container toolkit on the GPU worker, containerd `nvidia` runtime                                |
-| Platform services | Ansible + Helm (`platform.yml`)   | MetalLB, Traefik ingress, NFS dynamic provisioner, NVIDIA device plugin, cert-manager with a local CA                          |
-| Applications      | Ansible + kubectl (`apps.yml`)    | Homepage, Uptime Kuma, Speedtest Tracker, Jellyfin, Vaultwarden, Home Assistant, Discord bots, TrguiNG, backup jobs            |
-| Monitoring        | Helm, by hand (`k8s/helm/`)       | kube-prometheus-stack (Prometheus and Grafana), Loki and Alloy for logs                                                        |
-| Shutdown          | Bash (`shutdown-homelab.sh`)      | etcd snapshot, then workers, control plane and the Proxmox host in order                                                       |
+I just got into the homelabbing rabbit hole recently, so the project is still in its early stages. I'm planning on running way more services than I do now and switching some up in the process.
+If you encounter any issues or have any suggestions, please feel free to open an [issue](https://github.com/docsi01/homelab-iac/issues/new) or [PR](https://github.com/docsi01/homelab-iac/pulls).
 
 ## Environment
 
-- **Host:** Intel i9-10900X, 64 GB RAM, Proxmox VE 9 at `192.168.88.43` (web UI `:8006`, Glances `:61208`), NVIDIA Quadro P2200 (passed through to `k8s-w-3`)
-- **Storage:** `local-lvm` (SSD) for VM disks; a 1 TB HDD as the Proxmox directory storage `hdd` for scratch data; QNAP NAS (`192.168.88.21`) over NFS for backups and media
-- **Router:** MikroTik RB5009UPr+S+IN with PoE (`192.168.88.1`), LAN `192.168.88.0/24`
-- **Kubernetes:** kubeadm 1.32, containerd, flannel, MetalLB (L2), Traefik
+- Proxmox Host:
+  - CPU: Intel Core i9-10900X @ 3.70GHz (10 cores, 20 threads)
+  - RAM: 64 GB DDR4 3200 MHz
+  - Motherboard: MSI X299 Creator
+  - GPU: 1 x NVIDIA Quadro P2200
+  - Storage:
+    - 512 GB NVMe SSD (Proxmox OS, VMs)
+    - 1 TB HDD (scratch disk for Jellyfin transcodes)
+- Network:
+  - Router: MikroTik RB5009UPr+S+IN
+  - NAS: QNAP TS-453mini
 
-| Range                     | Use                                |
-| ------------------------- | ---------------------------------- |
-| `192.168.88.10` - `.99`   | DHCP pool                          |
-| `192.168.88.100` - `.110` | MetalLB pool (Traefik on `.100`)   |
-| `192.168.88.120` - `.124` | Cluster nodes created by this repo |
-| VM IDs `200` - `204`      | VMs created by this repo           |
+## Features
+
+- [x] Applications: Jellyfin, Home Assistant, Vaultwarden, Homepage, TrguiNG, etc.
+- [x] Automated VM provisioning on Proxmox with OpenTofu
+- [x] Automated Kubernetes installation with Ansible and kubeadm
+- [x] GPU passthrough and hardware transcoding (NVENC)
+- [x] Automated certificate management with a local CA
+- [x] Local DNS names (`*.home.arpa`) for exposed services
+- [x] VPN (Tailscale)
+- [x] Dynamic storage on the NAS over NFS
+- [x] Metrics, dashboards and logs (Prometheus, Grafana, Loki)
+- [x] Alerts to Discord
+- [x] Nightly etcd and Vaultwarden backups to the NAS
+- [x] Discord bot for cluster and backup status
+- [x] Safe shutdown of the whole lab from a password-protected button
+
+Planned features:
+
+- [ ] Installing and managing applications using GitOps (Argo CD)
+- [ ] CI/CD platform (GitHub Actions)
+- [ ] Infrastructure testing
+- [ ] Automated version update (with approval)
+- [ ] Encrypted secrets in Git (SOPS)
+- [ ] Single sign-on
+- [ ] Private container registry
+- [ ] Automatic OS rolling upgrade
+- [ ] Automated backup and restore
+- [ ] Support multiple environments (staging, production)
+
+## Stack
+
+<table>
+    <tr>
+        <th>Logo</th>
+        <th>Name</th>
+        <th>Description</th>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/proxmox.svg" alt="Proxmox VE"></td>
+        <td><a href="https://www.proxmox.com/en/products/proxmox-virtual-environment/overview">Proxmox VE</a></td>
+        <td>Hypervisor that runs all the VMs</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/opentofu.svg" alt="OpenTofu"></td>
+        <td><a href="https://opentofu.org">OpenTofu</a></td>
+        <td>Creates the VMs from a node map, with cloud-init</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/ansible.svg" alt="Ansible"></td>
+        <td><a href="https://docs.ansible.com/">Ansible</a></td>
+        <td>Sets up the nodes, the cluster, the platform services and the apps</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/ubuntu-linux.svg" alt="Ubuntu Server"></td>
+        <td><a href="https://ubuntu.com/server">Ubuntu Server</a></td>
+        <td>OS of the nodes (24.04)</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/kubernetes.svg" alt="Kubernetes"></td>
+        <td><a href="https://kubernetes.io">Kubernetes</a></td>
+        <td>Runs all of the services, installed with kubeadm</td>
+    </tr>
+    <tr>
+        <td><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/cncf/artwork/projects/containerd/icon/white/containerd-icon-white.svg"><img width="22" src="https://cdn.jsdelivr.net/gh/cncf/artwork/projects/containerd/icon/color/containerd-icon-color.svg" alt="containerd"></picture></td>
+        <td><a href="https://containerd.io">containerd</a></td>
+        <td>Container runtime</td>
+    </tr>
+    <tr>
+        <td><img width="18" src="https://cdn.jsdelivr.net/gh/flannel-io/flannel/logos/flannel-glyph-color.svg" alt="flannel"></td>
+        <td><a href="https://github.com/flannel-io/flannel">flannel</a></td>
+        <td>Pod network</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/helm.svg" alt="Helm"></td>
+        <td><a href="https://helm.sh">Helm</a></td>
+        <td>Installs the platform services and the monitoring</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/metallb.svg" alt="MetalLB"></td>
+        <td><a href="https://metallb.io">MetalLB</a></td>
+        <td>Gives services an IP address on the LAN</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/traefik.svg" alt="Traefik"></td>
+        <td><a href="https://traefik.io/traefik">Traefik</a></td>
+        <td>Ingress for the <code>*.home.arpa</code> addresses</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/cert-manager.svg" alt="cert-manager"></td>
+        <td><a href="https://cert-manager.io">cert-manager</a></td>
+        <td>HTTPS certificates from a local CA</td>
+    </tr>
+    <tr>
+        <td><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/tailscale-light.svg"><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/tailscale.svg" alt="Tailscale"></picture></td>
+        <td><a href="https://tailscale.com">Tailscale</a></td>
+        <td>VPN for remote access to the LAN</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/nvidia.svg" alt="NVIDIA device plugin"></td>
+        <td><a href="https://github.com/NVIDIA/k8s-device-plugin">NVIDIA device plugin</a></td>
+        <td>Makes the Quadro P2200 available to Jellyfin</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/prometheus.svg" alt="Prometheus"></td>
+        <td><a href="https://prometheus.io">Prometheus</a></td>
+        <td>Collects metrics</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/grafana.svg" alt="Grafana"></td>
+        <td><a href="https://grafana.com/oss/grafana/">Grafana</a></td>
+        <td>Dashboards and alerts</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/loki.svg" alt="Loki"></td>
+        <td><a href="https://grafana.com/oss/loki/">Loki</a></td>
+        <td>Stores the logs for 14 days</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/alloy.svg" alt="Alloy"></td>
+        <td><a href="https://grafana.com/docs/alloy/latest/">Alloy</a></td>
+        <td>Sends the pod and system logs to Loki</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/python.svg" alt="Python"></td>
+        <td><a href="https://www.python.org">Python</a></td>
+        <td>Discord bots and the power button page</td>
+    </tr>
+</table>
 
 ### Nodes
 
-| Name       | Role                                                                         | IP               | vCPU | RAM  | Disk                            |
-| ---------- | ---------------------------------------------------------------------------- | ---------------- | ---- | ---- | ------------------------------- |
-| `k8s-cp-1` | control plane                                                                | `192.168.88.120` | 2    | 4 GB | 40 GB                           |
-| `k8s-w-1`  | worker                                                                       | `192.168.88.121` | 2    | 4 GB | 40 GB                           |
-| `k8s-w-2`  | worker                                                                       | `192.168.88.122` | 2    | 4 GB | 40 GB                           |
-| `k8s-w-3`  | GPU worker (`workload=pdf`, `gpu=nvidia`, tainted `workload=pdf:NoSchedule`) | `192.168.88.123` | 4    | 8 GB | 100 GB + 400 GB scratch (`hdd`) |
-| `k8s-w-4`  | worker                                                                       | `192.168.88.124` | 2    | 4 GB | 40 GB                           |
-
-Node sizes live in `tofu/nodes.tf` (`disk` is the OS disk, `scratch_gb` an optional extra disk on the
-`hdd` storage). Proxmox cannot shrink a disk, so `disk` can only stay the same or go up.
-The Ansible inventory is `ansible/inventory.yml`.
-
-![Proxmox with the cluster VMs](docs/screenshots/proxmox-vms.png)
-
-![kubectl get nodes](docs/screenshots/kubectl-nodes.png)
+<table>
+    <tr>
+        <th>Icon</th>
+        <th>Name</th>
+        <th>Role</th>
+        <th>IP</th>
+        <th>vCPU</th>
+        <th>RAM</th>
+        <th>Disk</th>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://raw.githubusercontent.com/kubernetes/community/main/icons/svg/infrastructure_components/unlabeled/control-plane.svg" alt="Control plane"></td>
+        <td><code>k8s-cp-1</code></td>
+        <td>Control plane</td>
+        <td><code>192.168.88.120</code></td>
+        <td>2</td>
+        <td>4 GB</td>
+        <td>40 GB</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://raw.githubusercontent.com/kubernetes/community/main/icons/svg/infrastructure_components/unlabeled/node.svg" alt="Worker node"></td>
+        <td><code>k8s-w-1</code></td>
+        <td>Worker</td>
+        <td><code>192.168.88.121</code></td>
+        <td>2</td>
+        <td>4 GB</td>
+        <td>40 GB</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://raw.githubusercontent.com/kubernetes/community/main/icons/svg/infrastructure_components/unlabeled/node.svg" alt="Worker node"></td>
+        <td><code>k8s-w-2</code></td>
+        <td>Worker</td>
+        <td><code>192.168.88.122</code></td>
+        <td>2</td>
+        <td>4 GB</td>
+        <td>40 GB</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://raw.githubusercontent.com/kubernetes/community/main/icons/svg/infrastructure_components/unlabeled/node.svg" alt="Worker node"></td>
+        <td><code>k8s-w-3</code></td>
+        <td>GPU worker (<code>gpu=nvidia</code>)</td>
+        <td><code>192.168.88.123</code></td>
+        <td>4</td>
+        <td>8 GB</td>
+        <td>100 GB + 400 GB scratch (<code>hdd</code>)</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://raw.githubusercontent.com/kubernetes/community/main/icons/svg/infrastructure_components/unlabeled/node.svg" alt="Worker node"></td>
+        <td><code>k8s-w-4</code></td>
+        <td>Worker</td>
+        <td><code>192.168.88.124</code></td>
+        <td>2</td>
+        <td>4 GB</td>
+        <td>40 GB</td>
+    </tr>
+</table>
 
 ## Repository layout
 
-```
-homelab-iac/
-├── tofu/                  # OpenTofu: image download + VMs
-│   ├── providers.tf
-│   ├── variables.tf
-│   ├── nodes.tf           # the node map (name, VM ID, IP, size, role, gpu)
-│   ├── main.tf
-│   └── outputs.tf
-├── ansible/
-│   ├── ansible.cfg
-│   ├── inventory.yml
-│   ├── site.yml           # base role on all nodes
-│   ├── bootstrap.yml      # kubeadm init / join / labels / taints
-│   ├── gpu.yml            # NVIDIA driver + container toolkit on the gpu group
-│   ├── scratch.yml        # format + mount the scratch disk on the gpu group
-│   ├── tailscale.yml      # Tailscale subnet router
-│   ├── platform.yml       # MetalLB, Traefik, NFS provisioner, NVIDIA device plugin, cert-manager
-│   ├── apps.yml           # applications
-│   └── roles/
-│       ├── base/          # tasks, handlers, defaults
-│       ├── nvidia/        # GPU driver and container runtime
-│       ├── scratch/       # filesystem, mount and nightly transcode cleanup
-│       └── tailscale/     # Tailscale install, forwarding, route settings
-├── k8s/
-│   ├── platform/          # MetalLB pool, Traefik, NFS, NVIDIA device plugin values, cert-manager issuers
-│   ├── apps/              # application manifests
-│   ├── helm/              # values for charts installed by hand (kube-prometheus-stack, loki, alloy)
-│   └── archive/           # manifests no longer deployed
-├── bot/                   # Discord bot: bot.py, requirements.txt, .vscode/ (local venv settings);
-│                          # .env and .venv stay local and gitignored
-├── bot_poe2/              # PoE2 trade bot (Discord): tracks listings, reports sales
-├── power/                 # power button page for Homepage, runs on the Proxmox host
-├── shutdown-homelab.sh    # safe shutdown of the whole lab
-└── README.md
-```
-
-## Prerequisites
-
-**Workstation** (I use Windows, with WSL1 or WSL2 for Ansible):
-
-- [OpenTofu](https://opentofu.org/) (tested with 1.13), Git
-- WSL with Ubuntu: `sudo apt install ansible git`, and `kubectl` (`sudo snap install kubectl --classic`)
-- An SSH key pair for the VMs (`ed25519`), copied into WSL's own `~/.ssh` with `chmod 600`
-
-**Proxmox host** (once, by hand):
-
-1. The `local` storage has to allow these content types:
-   ```bash
-   pvesm set local --content import,backup,vztmpl,iso,snippets
-   ```
-2. OpenTofu needs its own user and API token. The secret is only printed once, so save it right away:
-   ```bash
-   pveum user add tofu@pve --comment "OpenTofu automation"
-   pveum aclmod / -user tofu@pve -role PVEAdmin
-   pveum user token add tofu@pve provider --privsep 0
-   ```
-3. To download images by URL, Proxmox needs `Datastore.AllocateTemplate` on the storage plus
-   `Sys.Modify` on `/` or the narrower `Sys.AccessNetwork` on the node:
-   ```bash
-   pveum role add TofuNet -privs "Sys.AccessNetwork"
-   pveum aclmod /nodes/<node-name> -user tofu@pve -role TofuNet
-   ```
-4. OpenTofu also needs `Sys.Modify` on `/` to change VM settings such as the startup order and the GPU
-   mapping:
-   ```bash
-   pveum role add TofuSys -privs "Sys.Modify"
-   pveum aclmod / -user tofu@pve -role TofuSys
-   ```
-5. GPU passthrough needs IOMMU enabled in BIOS and on the kernel command line, both GPU functions bound
-   to `vfio-pci`, and a PCI resource mapping. The API refuses raw `hostpci` devices for
-   non-root users, so the VM refers to the mapping by name:
-   ```bash
-   echo "options vfio-pci ids=10de:1c31,10de:10f1" > /etc/modprobe.d/vfio.conf
-   update-initramfs -u -k all    # reboot afterwards
-   pvesh create /cluster/mapping/pci --id p2200 \
-     --map node=<node-name>,path=0000:65:00,id=10de:1c31,subsystem-id=103c:131b,iommugroup=1
-   ```
-   These are the PCI address and IDs of my card. Yours will differ: `lspci -nn | grep -i nvidia` shows them.
-6. The scratch storage is a 1 TB HDD, wiped (node, Disks, Wipe Disk) and set up as a directory storage
-   named `hdd` (Disks, Directory, ext4). OpenTofu attaches a virtual disk from it to the GPU node.
-
-**NAS:** an NFS export (`/Pve-x299`) open to `192.168.88.0/24` with the folders `k8s` and `backups`,
-and a read-only export of the media share (`/jellyfin`, folders `Movies` and `Series`) for the same range.
-Extra movie folders on other shares (for example `Download`) need their own read-only NFS export and a
-matching volume in `k8s/apps/jellyfin.yaml`. If Jellyfin can't see a folder, it is usually the permissions
-or the export's squash option.
-
-## Rebuilding the lab
-
-1. **Create the VMs** (PowerShell, in `tofu/`). The token is read from the environment, never from a file:
-
-   ```powershell
-   $env:PROXMOX_VE_API_TOKEN = Read-Host "Token (tofu@pve!provider=SECRET)"
-   tofu init
-   tofu plan
-   tofu apply
-   ```
-
-   Variables go in `tofu/terraform.tfvars` (gitignored): `proxmox_endpoint`, `node_name`, `ssh_public_key`.
-
-2. **Configure the cluster** (WSL, in `ansible/`):
-
-   ```bash
-   export ANSIBLE_CONFIG=$PWD/ansible.cfg
-   ansible all -m ping
-   ansible-playbook site.yml         # base role on every node
-   ansible-playbook bootstrap.yml    # kubeadm init, join, labels, taints
-   ansible-playbook gpu.yml          # NVIDIA driver + container toolkit (reboots the GPU node once)
-   ansible-playbook scratch.yml      # format + mount the scratch disk (check `lsblk` first: it formats /dev/vdb)
-   kubectl label node k8s-w-3 gpu=nvidia
-   ansible-playbook platform.yml     # MetalLB, Traefik, NFS provisioner, NVIDIA device plugin, cert-manager
-   ```
-
-   `bootstrap.yml` copies the admin kubeconfig to `~/.kube/homelab-config` (outside the repo):
-
-   ```bash
-   export KUBECONFIG=~/.kube/homelab-config
-   kubectl get nodes
-   ```
-
-3. **Create the secrets** (not stored in Git):
-
-   ```bash
-   # Speedtest Tracker application key (generated, never printed)
-   kubectl create namespace speedtest-tracker --dry-run=client -o yaml | kubectl apply -f -
-   kubectl -n speedtest-tracker create secret generic speedtest-secrets \
-     --from-literal=app-key="base64:$(openssl rand -base64 32)"
-
-   # Homepage widget credentials
-   kubectl create namespace homepage --dry-run=client -o yaml | kubectl apply -f -
-   read -rs -p "Proxmox token secret: " PVE; echo
-   read -rs -p "Speedtest API token: " ST; echo
-   read -rs -p "Home Assistant long-lived token: " HA; echo
-   kubectl -n homepage create secret generic homepage-secrets \
-     --from-literal=proxmox-secret="$PVE" --from-literal=speedtest-key="$ST" \
-     --from-literal=HOMEPAGE_VAR_HA_TOKEN="$HA"
-   unset PVE ST HA
-   ```
-
-   `speedtest-key` and `HOMEPAGE_VAR_HA_TOKEN` are required: the Homepage pod does not start
-   without them. The Home Assistant token can only be made after HA's first start (HA profile, Security),
-   so a fresh install starts with a placeholder and I replace the Secret later.
-
-   ```bash
-   # Discord bot
-   kubectl create namespace homelab-bot --dry-run=client -o yaml | kubectl apply -f -
-   read -rs -p "Discord token: " T; echo
-   read -rs -p "Jellyfin API key (optional): " J; echo
-   read -r  -p "Guild ID: " G
-   read -r  -p "Allowed user IDs (comma-separated): " U
-   kubectl -n homelab-bot create secret generic bot-secrets \
-     --from-literal=DISCORD_TOKEN="$T" --from-literal=JELLYFIN_API_KEY="$J" \
-     --from-literal=GUILD_ID="$G" --from-literal=ALLOWED_USER_IDS="$U"
-   unset T J G U
-
-   # PoE2 bot
-   kubectl create namespace poe2-bot --dry-run=client -o yaml | kubectl apply -f -
-   read -rs -p "PoE2 bot Discord token: " T; echo
-   read -r  -p "Your Discord user ID: " A
-   kubectl -n poe2-bot create secret generic poe2-bot-secrets \
-     --from-literal=DISCORD_TOKEN="$T" --from-literal=ADMIN_ID="$A"
-   unset T A
-   ```
-
-   Homepage's Proxmox widget uses a read-only token (`homepage@pve!homepage`) with the
-   `PVEAuditor` role granted on `/` to both the user and the token.
-
-4. **Deploy the applications:**
-
-   ```bash
-   ansible-playbook apps.yml
-   ```
-
-   Vaultwarden needs a one-time setup: its web vault only works over HTTPS (or `localhost`), so your
-   devices have to trust the local CA first (see _Local CA and HTTPS_). After that you can create your
-   account at `https://vault.home.arpa`, then turn signups off by setting `SIGNUPS_ALLOWED` to `"false"`
-   in `k8s/apps/vaultwarden.yaml` and applying it again.
-
-   The rest is done in the web UIs:
-
-   - Home Assistant: the owner account, at `https://ha.home.arpa`
-   - Uptime Kuma: the admin user, the monitors (I group them into Infrastructure, Kubernetes and Apps), a
-     status page with the slug `homelab`, and the Discord notification (see _Alerts and the Discord bot_)
-   - Speedtest Tracker: an API token with the _Read Results_ ability, for Homepage
-
-## Adding a worker node
-
-1. The new node goes into `tofu/nodes.tf` (next free VM ID and IP) and into the `workers` group in
-   `ansible/inventory.yml`. After that, `tofu apply` creates the VM.
-2. The rest runs in WSL, in `ansible/`:
-   ```bash
-   ansible <node> -m ping
-   ansible-playbook site.yml --limit <node>
-   ansible-playbook bootstrap.yml --limit k8s-cp-1,<node>   # the control plane creates the join command
-   kubectl get nodes -o wide
-   ```
-   `kubeadm init` is skipped on a running cluster, and DaemonSets (flannel, MetalLB speaker) start on
-   the new node by themselves.
-3. The node also has to be in the tables above and in `WORKERS` in `shutdown-homelab.sh`. Running
-   `bash power/install.sh` again tells the power button about it.
-
-## Monitoring
-
-`k8s/helm/kube-prometheus-stack-values.yaml` holds the values for kube-prometheus-stack (Helm release
-`kps`, chart 94.x). I install it by hand, not with a playbook. Prometheus keeps 15 days (at most 15 GB) on a 20 Gi `nfs` volume.
-Grafana is at `https://grafana.home.arpa` with a 2 Gi `nfs` volume. Alertmanager is off for now. The etcd,
-scheduler, controller-manager and kube-proxy monitors are disabled.
-
-```bash
-kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
-read -rs -p "Grafana admin password: " GP; echo
-kubectl -n monitoring create secret generic grafana-admin \
-  --from-literal=admin-user=admin --from-literal=admin-password="$GP"
-unset GP
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm upgrade --install kps prometheus-community/kube-prometheus-stack \
-  -n monitoring -f k8s/helm/kube-prometheus-stack-values.yaml
-```
-
-The release name has to stay `kps`: every resource is named after it (`kps-grafana`,
-`prometheus-kps-kube-prometheus-stack-prometheus-0`), and a different name would install a second stack.
-Grafana comes with the Prometheus datasource and the chart's Kubernetes dashboards (folder _General_).
-The login is in the `grafana-admin` Secret. To read the password back:
-`kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d`.
-No metrics-server is installed, so `kubectl top` does not work. I use the Grafana node dashboards instead.
-
-![Grafana Homelab vitals dashboard](docs/screenshots/grafana-vitals.png)
-
-### Logs (Loki)
-
-Alloy runs on every node, including the control plane, and sends pod logs and the systemd journal to
-Loki. Loki keeps 14 days on an `nfs` volume and is only reachable inside the cluster. Both come after
-kube-prometheus-stack, whose values already contain the Loki data source.
-
-```bash
-helm repo add grafana-community https://grafana-community.github.io/helm-charts   # Loki
-helm repo add grafana https://grafana.github.io/helm-charts                       # Alloy
-helm upgrade --install loki grafana-community/loki --version 22.8.0 \
-  -n monitoring -f k8s/helm/loki-values.yaml
-helm upgrade --install alloy grafana/alloy --version 1.17.0 \
-  -n monitoring -f k8s/helm/alloy-values.yaml
-```
-
-### Transmission stats
-
-`k8s/apps/transmission-exporter.yaml` runs an exporter (the maintained fork `khayyamsaleem/transmission-exporter`)
-that reads the Transmission on the NAS every 30
-seconds, plus the _Transmission_ dashboard. Torrent names end up in Prometheus for 15 days. I apply
-it by hand, after kube-prometheus-stack. The Secret holds the Transmission login:
-
-```bash
-read -r  -p "Transmission user: " U
-read -rs -p "Transmission password: " P; echo
-kubectl -n monitoring create secret generic transmission-exporter \
-  --from-literal=TRANSMISSION_USERNAME="$U" --from-literal=TRANSMISSION_PASSWORD="$P"
-unset U P
-kubectl apply -f k8s/apps/transmission-exporter.yaml
-```
-
-### Torrent alerts
-
-Two Grafana alert rules send torrent messages to Discord. I made them in the Grafana UI, so they live on its volume and
-not in this repo. Both run every minute, with _No data_ = Normal and _Error_ = Keep Last State, grouped by `name`.
-
-| Rule              | Query                                                                                                  | Pending |
-| ----------------- | ------------------------------------------------------------------------------------------------------ | ------- |
-| Torrent finished  | `max by (name) (transmission_torrent_done_date) > time() - 600`                                        | none    |
-| Stalled downloads | `max by (name) (transmission_torrent_status == 4 and on(id) transmission_torrent_download_bytes == 0)` | 15m     |
-
-- The contact point `discord` holds the webhook URL.
-- _Disable resolved message_ is on, otherwise every torrent sends a second message.
-- The message text comes from each rule's summary, for example `Finished: {{ $labels.name }}`.
-- `root_url` in the Helm values makes the links in the messages open `https://grafana.home.arpa`.
-
-## Safe shutdown
-
-`shutdown-homelab.sh` (WSL, needs `kubectl` and SSH access as `root` to the Proxmox host with
-`~/.ssh/homelab_ed25519`) takes a fresh etcd snapshot, shuts down the workers, then the control plane,
-then the Proxmox host. The NAS and the router are not touched.
-
-```bash
-./shutdown-homelab.sh                  # dry run: prints what it would do
-./shutdown-homelab.sh --go             # shut everything down
-./shutdown-homelab.sh --go --no-host   # VMs only, keep Proxmox running
-```
-
-The VM lists (`WORKERS`, `CONTROL_PLANE`) are at the top of the script and have to match
-`nodes.tf`.
-
-### Power button
-
-The red button in the top left corner of Homepage opens `https://power.home.arpa`. With the password you
-can do a test run or shut everything down. It runs `shutdown-homelab.sh --local --go`
-on the Proxmox host, not in the cluster, because a pod would switch itself off halfway through.
-
-```bash
-bash power/install.sh              # from WSL, asks for a password the first time
-bash power/install.sh --password   # change the password
-```
-
-- Password is in Vaultwarden. The host only stores a hash (`/etc/homelab-power/password`).
-- The host has its own copy of the script, so you have to run `power/install.sh` again after adding a new worker.
-- Log of the last run: `journalctl -u homelab-shutdown` on the Proxmox host.
-- There is no remote power on, that is the button on the case.
-
-## Remote access (Tailscale)
-
-`k8s-cp-1` is a Tailscale subnet router for `192.168.88.0/24`, so phones and laptops on the
-tailnet reach Jellyfin, Vaultwarden and the rest without opening any port on the router.
-
-```bash
-ansible-playbook tailscale.yml
-```
-
-- The first login after a rebuild is manual. Either run the `tailscale up` command the playbook prints, or
-  give the playbook a one-time auth key through the environment (it is never stored in the repo):
-  ```bash
-  read -rs -p "Tailscale auth key: " TS_AUTHKEY; echo
-  export TS_AUTHKEY; ansible-playbook tailscale.yml; unset TS_AUTHKEY
-  ```
-- The `192.168.88.0/24` route has to be approved in the Tailscale admin console, and key expiry
-  should be off for the machine.
-- `--accept-dns=false` keeps Tailscale from taking over DNS on a cluster node.
-- Split DNS for `home.arpa` points at the MikroTik (`192.168.88.1`), so the `*.home.arpa` names work
-  remotely too.
-- Jellyfin needs _Allow remote connections to this server_ (Dashboard, Networking), otherwise it
-  rejects traffic that arrives through the tunnel.
+<table>
+    <tr>
+        <th>Logo</th>
+        <th>Path</th>
+        <th>Description</th>
+    </tr>
+    <tr>
+        <td rowspan="2"><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/opentofu.svg" alt="OpenTofu"></td>
+        <td><a href="tofu/"><code>tofu/</code></a></td>
+        <td>OpenTofu code that downloads the image and creates the VMs</td>
+    </tr>
+    <tr>
+        <td><a href="tofu/nodes.tf"><code>tofu/nodes.tf</code></a></td>
+        <td>Node map: name, VM ID, IP, size, role, GPU</td>
+    </tr>
+    <tr>
+        <td rowspan="9"><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/ansible.svg" alt="Ansible"></td>
+        <td><a href="ansible/inventory.yml"><code>ansible/inventory.yml</code></a></td>
+        <td>The nodes and their groups</td>
+    </tr>
+    <tr>
+        <td><a href="ansible/site.yml"><code>ansible/site.yml</code></a></td>
+        <td>Base role on all nodes</td>
+    </tr>
+    <tr>
+        <td><a href="ansible/bootstrap.yml"><code>ansible/bootstrap.yml</code></a></td>
+        <td><code>kubeadm init</code>, worker join, labels and taints</td>
+    </tr>
+    <tr>
+        <td><a href="ansible/gpu.yml"><code>ansible/gpu.yml</code></a></td>
+        <td>NVIDIA driver and container toolkit for the GPU node</td>
+    </tr>
+    <tr>
+        <td><a href="ansible/scratch.yml"><code>ansible/scratch.yml</code></a></td>
+        <td>Formats and mounts the scratch disk on the GPU node</td>
+    </tr>
+    <tr>
+        <td><a href="ansible/tailscale.yml"><code>ansible/tailscale.yml</code></a></td>
+        <td>Tailscale subnet router</td>
+    </tr>
+    <tr>
+        <td><a href="ansible/platform.yml"><code>ansible/platform.yml</code></a></td>
+        <td>MetalLB, Traefik, NFS provisioner, NVIDIA device plugin, cert-manager</td>
+    </tr>
+    <tr>
+        <td><a href="ansible/apps.yml"><code>ansible/apps.yml</code></a></td>
+        <td>Applications</td>
+    </tr>
+    <tr>
+        <td><a href="ansible/roles/"><code>ansible/roles/</code></a></td>
+        <td>Installing prerequisites for the specific roles</td>
+    </tr>
+    <tr>
+        <td rowspan="4"><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/kubernetes.svg" alt="Kubernetes"></td>
+        <td><a href="k8s/platform/"><code>k8s/platform/</code></a></td>
+        <td>MetalLB pool, cert-manager issuers, values for Traefik, NFS and the NVIDIA device plugin</td>
+    </tr>
+    <tr>
+        <td><a href="k8s/apps/"><code>k8s/apps/</code></a></td>
+        <td>Application manifests</td>
+    </tr>
+    <tr>
+        <td><a href="k8s/helm/"><code>k8s/helm/</code></a></td>
+        <td>Values for the charts (kube-prometheus-stack, Loki, Alloy)</td>
+    </tr>
+    <tr>
+        <td><a href="k8s/archive/"><code>k8s/archive/</code></a></td>
+        <td>Manifests that are no longer deployed</td>
+    </tr>
+    <tr>
+        <td rowspan="2"><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/discord.svg" alt="Discord"></td>
+        <td><a href="bot/"><code>bot/</code></a></td>
+        <td>Discord bot for cluster and backup status. <code>.env</code> and <code>.venv</code> stay local</td>
+    </tr>
+    <tr>
+        <td><a href="bot_poe2/"><code>bot_poe2/</code></a></td>
+        <td>PoE2 trade bot that tracks listings and reports sales</td>
+    </tr>
+    <tr>
+        <td rowspan="2"><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/proxmox.svg" alt="Proxmox VE"></td>
+        <td><a href="power/"><code>power/</code></a></td>
+        <td>Power button page for Homepage, runs on the Proxmox host</td>
+    </tr>
+    <tr>
+        <td><a href="shutdown-homelab.sh"><code>shutdown-homelab.sh</code></a></td>
+        <td>Safe shutdown of the whole lab</td>
+    </tr>
+</table>
 
 ## Applications
 
-| App                | Address                                        | Notes                                                                                                                                             |
-| ------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Homepage           | `http://homepage.home.arpa`, NodePort `30085`  | Dashboard with groups for infrastructure, Kubernetes, apps and host status (Proxmox, Speedtest, Uptime Kuma, Home Assistant and Glances widgets)  |
-| Uptime Kuma        | `http://kuma.home.arpa`                        | Status page `homelab` feeds the Homepage widget. Data on local disk of `k8s-w-1`                                                                  |
-| Speedtest Tracker  | `http://speedtest.home.arpa`, NodePort `30088` | Test every 6 hours. Data on local disk of `k8s-w-1`                                                                                               |
-| Home Assistant     | `https://ha.home.arpa`                         | Runs on `k8s-w-2` with `hostNetwork` (port 8123, for device discovery). Config on local disk (`/var/lib/homeassistant`), TLS from the local CA    |
-| Grafana            | `https://grafana.home.arpa`                    | Dashboards for nodes, pods and the cluster, fed by Prometheus (see _Monitoring_). Data on NFS                                                     |
-| Vaultwarden        | `https://vault.home.arpa`                      | Password and API key vault. Data on local disk of `k8s-w-1`, TLS from the local CA. Signups disabled after the first account                      |
-| Jellyfin           | `http://jellyfin.home.arpa`, NodePort `30096`  | Runs on `k8s-w-3` with NVENC hardware transcoding. Media mounted read-only from the NAS; config on local disk; transcodes on the HDD scratch disk |
-| TrguiNG            | `https://torrent.home.arpa`                    | Web GUI for the Transmission on the NAS (`192.168.88.21:9092`). Log in with the Transmission user; nothing is stored in the cluster               |
-| Discord bot        | namespace `homelab-bot`                        | Read-only status commands for the allowlisted users (see below)                                                                                   |
-| PoE2 bot           | namespace `poe2-bot`                           | Discord bot that tracks PoE2 trade listings and messages when something sells (see below). Data on NFS                                            |
-| etcd backup        | CronJob `backups/etcd-backup`                  | Nightly 03:30 snapshot to the NAS, newest 14 kept                                                                                                 |
-| Vaultwarden backup | CronJob `vaultwarden/vaultwarden-backup`       | Nightly 03:45 SQLite snapshot plus keys and attachments to the NAS, newest 14 kept                                                                |
+<table>
+    <tr>
+        <th>Logo</th>
+        <th>App</th>
+        <th>Address</th>
+        <th>Description</th>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/homepage.png" alt="Homepage"></td>
+        <td><a href="https://gethomepage.dev">Homepage</a></td>
+        <td><a href="http://homepage.home.arpa"><code>http://homepage.home.arpa</code></a>, NodePort <code>30085</code></td>
+        <td>Home page with links to all applications and live stats</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/uptime-kuma.svg" alt="Uptime Kuma"></td>
+        <td><a href="https://uptime.kuma.pet">Uptime Kuma</a></td>
+        <td><a href="http://kuma.home.arpa"><code>http://kuma.home.arpa</code></a></td>
+        <td>Monitors the services and sends a Discord message when one goes down</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/speedtest-tracker.png" alt="Speedtest Tracker"></td>
+        <td><a href="https://docs.speedtest-tracker.dev">Speedtest Tracker</a></td>
+        <td><a href="http://speedtest.home.arpa"><code>http://speedtest.home.arpa</code></a>, NodePort <code>30088</code></td>
+        <td>Measures internet speed every 6 hours, keeps a history of the results</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/home-assistant.svg" alt="Home Assistant"></td>
+        <td><a href="https://www.home-assistant.io">Home Assistant</a></td>
+        <td><a href="https://ha.home.arpa"><code>https://ha.home.arpa</code></a></td>
+        <td>Controls smart home devices and automations (including a bridge to the iPhone's Home app)</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/grafana.svg" alt="Grafana"></td>
+        <td><a href="https://grafana.com/oss/grafana/">Grafana</a></td>
+        <td><a href="https://grafana.home.arpa"><code>https://grafana.home.arpa</code></a></td>
+        <td>Dashboards for nodes, pods and the cluster, with torrent alerts to Discord</td>
+    </tr>
+    <tr>
+        <td><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/vaultwarden-light.svg"><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/vaultwarden.svg" alt="Vaultwarden"></picture></td>
+        <td><a href="https://github.com/dani-garcia/vaultwarden">Vaultwarden</a></td>
+        <td><a href="https://vault.home.arpa"><code>https://vault.home.arpa</code></a></td>
+        <td>Self-hosted password manager that works with the Bitwarden apps</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/jellyfin.svg" alt="Jellyfin"></td>
+        <td><a href="https://jellyfin.org">Jellyfin</a></td>
+        <td><a href="http://jellyfin.home.arpa"><code>http://jellyfin.home.arpa</code></a>, NodePort <code>30096</code></td>
+        <td>Streams movies and series from the NAS, with transcoding on the GPU</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/transmission.svg" alt="TrguiNG"></td>
+        <td><a href="https://github.com/openscopeproject/TrguiNG">TrguiNG</a></td>
+        <td><a href="https://torrent.home.arpa"><code>https://torrent.home.arpa</code></a></td>
+        <td>Web GUI for Transmission on the NAS</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/discord.svg" alt="Discord bot"></td>
+        <td>Discord bot</td>
+        <td>namespace <code>homelab-bot</code></td>
+        <td>Slash commands for the status of the nodes, pods, backups and alerts</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/discord.svg" alt="PoE2 bot"></td>
+        <td>PoE2 bot</td>
+        <td>namespace <code>poe2-bot</code></td>
+        <td>Tracks Path of Exile 2 player's trade listings and sends a message when something sells</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://raw.githubusercontent.com/kubernetes/community/main/icons/svg/infrastructure_components/unlabeled/etcd.svg" alt="etcd backup"></td>
+        <td>etcd backup</td>
+        <td>CronJob <code>backups/etcd-backup</code></td>
+        <td>Saves a snapshot of the cluster state to the NAS every night</td>
+    </tr>
+    <tr>
+        <td><picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/vaultwarden-light.svg"><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/vaultwarden.svg" alt="Vaultwarden backup"></picture></td>
+        <td>Vaultwarden backup</td>
+        <td>CronJob <code>vaultwarden/vaultwarden-backup</code></td>
+        <td>Saves the password database, keys and attachments to the NAS every night</td>
+    </tr>
+</table>
 
-`*.home.arpa` names resolve through a static DNS entry on the MikroTik that points to the
-Traefik address `192.168.88.100`.
+_`*.home.arpa` names resolve through a static DNS entry on the MikroTik that points to the
+Traefik address `192.168.88.100`_
 
-![Uptime Kuma status page](docs/screenshots/uptime-kuma.png)
+## Some screenshots from deployed services
 
-## Jellyfin storage layout
+<div align="center">
 
-| Path in the pod           | Where it lives                                                                     | Notes                                                                                                                                                                            |
-| ------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/config`                 | `hostPath` `/var/lib/jellyfin/config` on `k8s-w-3` (SSD-backed VM disk)            | Database, users, watch history and downloaded metadata. Not backed up by the cluster jobs                                                                                        |
-| `/cache`                  | `emptyDir`, `sizeLimit: 10Gi`                                                      | Image cache. Lives on the node's root disk, so the container also has `ephemeral-storage: 12Gi`                                                                                  |
-| `/transcodes`             | `hostPath` `/var/lib/scratch/jellyfin-transcodes` (400 GB virtual disk on the HDD) | Set as the transcode path in Dashboard, Playback, Transcoding. **Throttle transcodes** and **Delete segments** stay on; a nightly cron job removes leftovers older than 12 hours |
-| `/media` and `/downloads` | NFS from the NAS, read-only                                                        | Libraries are added in the Jellyfin UI                                                                                                                                           |
+|             Homepage dashboard             |
+| :----------------------------------------: |
+| ![homepage](docs/screenshots/homepage.png) |
 
-Because the transcode disk is a separate filesystem, a full cache can no longer cause DiskPressure on the node.
+| Grafana dashboard with vitals for nodes, pods and the cluster |
+| :-----------------------------------------------------------: |
+|    ![grafana-vitals](docs/screenshots/grafana-vitals.png)     |
 
-![Jellyfin transcoding on the GPU](docs/screenshots/jellyfin-nvenc.png)
+|             Uptime Kuma status page              |
+| :----------------------------------------------: |
+| ![uptime-kuma](docs/screenshots/uptime-kuma.png) |
 
-## Alerts and the Discord bot
+|                   Proxmox VMs                    |
+| :----------------------------------------------: |
+| ![proxmox-vms](docs/screenshots/proxmox-vms.png) |
 
-- **Uptime Kuma alerts:** they go to a Discord webhook, made under the Discord channel's Integrations and added in
-  Kuma under Settings, Notifications. The webhook URL is a secret, I keep it in Vaultwarden. The
-  notification is enabled on the individual monitors and not on the groups, so a message names the failed
-  service. Setting Retries to 2 or 3 avoids noise. The Kuma deployment uses `ndots: 1` so `discord.com` is not caught by
-  the `home.arpa` wildcard. You can test it with a throw-away TCP monitor on a closed port, or by scaling a
-  harmless app to 0 and back.
-- **Discord bot** (`bot/bot.py`, `k8s/apps/homelab-bot.yaml`): slash commands `/ping`, `/status` (nodes and
-  unhealthy pods), `/backups` (last success of every CronJob, warning after 36 h) and optionally
-  `/jellyfin` (needs an API key). Only the user IDs in `ALLOWED_USER_IDS` can use it, and every reply is
-  ephemeral. It runs in the cluster from the stock `python` image with the code in the ConfigMap
-  `bot-code`, under a ServiceAccount that can only `get` and `list` nodes, pods and CronJobs. After a
-  change in `bot.py` the ConfigMap needs a refresh (`apps.yml` does it) and the pod a restart:
-  ```bash
-  kubectl -n homelab-bot create configmap bot-code --from-file=bot.py=bot/bot.py --dry-run=client -o yaml | kubectl apply -f -
-  kubectl -n homelab-bot rollout restart deploy/homelab-bot
-  ```
-  It also runs on a PC with `pip install -r bot/requirements.txt`, `python bot/bot.py` and a local `.env`.
-  Scale the deployment to 0 first, because two bots with one token answer twice. Opening
-  `bot/` as the workspace in VS Code uses `bot/.venv` (see `bot/.vscode/settings.json`), so
-  the repo root does not need a `.venv`.
-- **PoE2 bot** (`bot_poe2/`, `k8s/apps/poe2-bot.yaml`): tracks Path of Exile 2 trade listings and messages
-  me when an item sells. It has its own Discord application, which needs the _Presence Intent_ turned on
-  (Developer Portal, Bot). Its JSON files are on the `nfs` volume `poe2-bot-data`. After a code
-  change, `ansible-playbook apps.yml` refreshes the ConfigMap and restarts the bot.
+|                   Kubernetes nodes                   |
+| :--------------------------------------------------: |
+| ![kubectl-nodes](docs/screenshots/kubectl-nodes.png) |
 
-![Discord bot /status reply](docs/screenshots/discord-status.png)
+|        Jellyfin transcoding on the GPU (NVENC)         |
+| :----------------------------------------------------: |
+| ![jellyfin-nvenc](docs/screenshots/jellyfin-nvenc.png) |
 
-![Uptime Kuma alert in Discord](docs/screenshots/discord-alert.png)
+|             Uptime Kuma alert in Discord             |             Discord bot `/status` command              |
+| :--------------------------------------------------: | :----------------------------------------------------: |
+| ![discord-alert](docs/screenshots/discord-alert.png) | ![discord-status](docs/screenshots/discord-status.png) |
 
-## Local CA and HTTPS
-
-cert-manager runs a self-signed CA (`k8s/platform/cert-issuers.yaml`: issuer `selfsigned`, CA
-certificate `homelab-ca`, issuer `homelab-ca`). An Ingress gets a certificate by adding the
-annotation `cert-manager.io/cluster-issuer: homelab-ca` and a `tls:` block with a `secretName`.
-cert-manager issues and renews the certificate from there. It also needs
-`cert-manager.io/usages: "digital signature,key encipherment,server auth"`, because iPhones refuse
-certificates without _server auth_. If the Ingress already has a certificate, delete the Certificate
-and then its Secret to get a new one.
-
-Browsers and phones only trust it after you install the CA certificate, once per device. This exports it:
-
-```bash
-kubectl -n cert-manager get secret homelab-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > homelab-ca.crt
-```
-
-A rebuild creates a new CA, so the certificate has to be trusted again on every device. The CA
-private key exists only in the cluster Secret and must never be committed or shared.
-
-## Backups
-
-- **etcd:** nightly snapshot to `/Pve-x299/backups/etcd` on the NAS. You can also run one on demand:
-  ```bash
-  kubectl -n backups create job --from=cronjob/etcd-backup etcd-test
-  kubectl -n backups logs job/etcd-test --all-containers
-  ```
-  A snapshot contains every Secret in the cluster, so the folder must stay private.
-- **Vaultwarden:** nightly snapshot (consistent SQLite `.backup`, RSA keys, attachments, config) to
-  `/Pve-x299/backups/vaultwarden`. You can test it with:
-  ```bash
-  kubectl -n vaultwarden create job --from=cronjob/vaultwarden-backup vw-test
-  kubectl -n vaultwarden logs job/vw-test -f
-  ```
-  To restore it, scale the deployment to 0, unpack the archive into `/var/lib/vaultwarden` on
-  `k8s-w-1`, then scale back to 1. An encrypted `.json` export from the web vault kept off the
-  cluster is a good second copy.
-- **VMs:** Proxmox backup jobs to the NAS (storage `qnap-backup`).
-
-## Secrets
-
-Nothing secret is stored in this repository.
-
-- I keep API keys and passwords in Vaultwarden, never in the repository or in chat.
-- The local CA private key is only in the cluster Secret `cert-manager/homelab-ca`.
-- The Discord token and webhook URL are secrets too (cluster Secrets `homelab-bot/bot-secrets` and `poe2-bot/poe2-bot-secrets`, and the Uptime Kuma database).
-- Two-factor (TOTP) is enabled on the Proxmox web login. API tokens bypass it, so they should be scoped.
-- The Proxmox API token comes from the `PROXMOX_VE_API_TOKEN` environment variable. On a
-  Windows workstation it can be kept encrypted with DPAPI and loaded on demand.
-- `terraform.tfvars`, `*.tfstate*`, `.terraform/` and key files are in `.gitignore`.
-  State can contain secrets, so its backup has to be private.
-- `.terraform.lock.hcl` is committed because it pins the provider version.
-- Application credentials live in Kubernetes Secrets created by hand (see above).
-- I check every commit first: `git diff --cached | grep -iE "token|secret|password|base64:"` should
-  show nothing sensitive.
+</div>
 
 ## Notes and lessons learned
 
-- `proxmox_virtual_environment_download_file` is deprecated in favour of `proxmox_download_file`.
-- The file name of the downloaded cloud image must end in `.qcow2`.
+- `proxmox_download_file` is the preferred way for installing cloud images, also it must end in `.qcow2`.
 - If the image download fails with HTTP 403 "Permission check failed", the API token is missing
-  `Sys.AccessNetwork` on the node (see prerequisites).
+  `Sys.AccessNetwork` on the node.
 - The QEMU guest agent only starts when the VM has the agent option enabled in Proxmox, so the Ansible
   task checks for the virtio channel first. Enabling the option is a hardware change and needs a full
   stop and start of the VM.
@@ -522,7 +434,7 @@ Nothing secret is stored in this repository.
 - Ubuntu's containerd package does not create `/etc/containerd/`, so the role creates it before
   generating the default config.
 - Helm repositories are per user and the playbooks run Helm as root, so on the control plane it is
-  `sudo helm`. Root has no kubeconfig either, that needs `--kubeconfig /etc/kubernetes/admin.conf`.
+  `sudo helm`. Root has no kubeconfig either, so it needs `--kubeconfig /etc/kubernetes/admin.conf`.
 - Unpinned charts can break a rebuild. The Traefik chart already moved its Service settings under
   `service.spec` once.
 - Pods inherit `home.arpa` as a DNS search domain. A MikroTik wildcard such as `.*\.home\.arpa`
@@ -548,7 +460,7 @@ Nothing secret is stored in this repository.
   no AV1 support.
 - For GPU passthrough the VM needs `machine = q35` and `pcie = true`, and uses the PCI mapping `p2200`.
   The host must bind both GPU functions to `vfio-pci`.
-- `nvidia-ctk runtime configure` does not touch `config.toml`, it writes a drop-in file
+- `nvidia-ctk runtime configure` does not touch `config.toml` but writes a drop-in file
   (`/etc/containerd/conf.d/99-nvidia.toml`). `containerd config dump | grep nvidia` shows the merged
   result.
 - NVENC has to be enabled in Jellyfin after the first start (Dashboard, Playback, Transcoding).
@@ -577,11 +489,11 @@ Nothing secret is stored in this repository.
   version tag.
 - Kubernetes does not move running pods to a new node. After `k8s-w-4` joined, `k8s-w-1` and `k8s-w-2` were
   still short on RAM until I restarted some deployments.
-- My iPhone couldn't open `*.home.arpa` because it got the access point's address as DNS server over Wi-Fi.
+- My iPhone couldn't open `*.home.arpa` because it got the access point's address as its DNS server over Wi-Fi.
   I had to set it to `192.168.88.1` by hand.
 - The first Transmission exporter I picked (`metalmatze/transmission-exporter`) is archived, and its image
   has no torrent size or peer metrics.
-- Healthy downloads can show 0 speed for a moment, that is why the stalled alert waits 15 minutes.
+- Healthy downloads can show 0 speed for a moment, which is why the stalled alert waits 15 minutes.
 - The HomeKit bridge in Home Assistant only looks for devices when it starts, so it needs a reload after
   adding new ones.
 - Git on Windows can turn LF line endings into CRLF, which breaks shell scripts in bash. `.gitattributes`
