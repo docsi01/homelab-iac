@@ -21,7 +21,9 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: monitoring
-  # no automated sync yet
   syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false
     syncOptions:
       - ServerSideApply=true # the CRDs are too big for a normal apply
