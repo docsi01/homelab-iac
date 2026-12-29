@@ -23,19 +23,19 @@ from dotenv import load_dotenv
 from kubernetes import client as k8s
 from kubernetes import config as k8s_config
 
-load_dotenv()  # reads .env in the current folder
+load_dotenv()
 
 TOKEN = os.environ["DISCORD_TOKEN"]
-GUILD = discord.Object(id=int(os.environ["GUILD_ID"]))  # your test server
-# Comma-separated Discord user IDs allowed to use the bot. Empty = nobody.
+GUILD = discord.Object(id=int(os.environ["GUILD_ID"]))
 ALLOWED_USER_IDS = {
     int(part) for part in os.environ.get("ALLOWED_USER_IDS", "").split(",") if part.strip()
 }
 JELLYFIN_URL = os.environ.get("JELLYFIN_URL", "").rstrip("/")
 JELLYFIN_API_KEY = os.environ.get("JELLYFIN_API_KEY", "")
 
-BACKUP_MAX_AGE_HOURS = 36  # a nightly job older than this is flagged
+BACKUP_MAX_AGE_HOURS = 26  # nightly jobs: one missed run is flagged about 2 hours later
 MAX_LIST_ITEMS = 15        # keep embeds short
+K8S_TIMEOUT = (5, 15)      # seconds to connect and to read
 
 log = logging.getLogger("homelab-bot")
 
@@ -70,43 +70,45 @@ def clip(lines: list[str], limit: int = MAX_LIST_ITEMS) -> str:
 
 # ---------------------------------------------------------------- Kubernetes (blocking; run in a thread)
 def collect_status() -> discord.Embed:
-    node_lines: list[str] = []
-    problems = 0
-    for node in core_api.list_node().items:
+    bad_nodes: list[str] = []
+    good_nodes: list[str] = []
+    for node in core_api.list_node(_request_timeout=K8S_TIMEOUT).items:
         conditions = {c.type: c.status for c in node.status.conditions}
         pressure = [
             t for t in ("MemoryPressure", "DiskPressure", "PIDPressure") if conditions.get(t) == "True"
         ]
         ready = conditions.get("Ready") == "True"
         if ready and not pressure:
-            node_lines.append(f"✅ {node.metadata.name}")
+            good_nodes.append(f"✅ {node.metadata.name}")
         else:
-            problems += 1
             detail = "NotReady" if not ready else ", ".join(pressure)
-            node_lines.append(f"❌ {node.metadata.name} ({detail})")
+            bad_nodes.append(f"❌ {node.metadata.name} ({detail})")
 
     pod_lines: list[str] = []
-    for pod in core_api.list_pod_for_all_namespaces().items:
+    for pod in core_api.list_pod_for_all_namespaces(_request_timeout=K8S_TIMEOUT).items:
         phase = pod.status.phase
         if phase == "Succeeded":  # finished jobs are fine
             continue
         statuses = pod.status.container_statuses or []
+        all_statuses = (pod.status.init_container_statuses or []) + statuses
         waiting = [
-            cs.state.waiting.reason for cs in statuses if cs.state and cs.state.waiting and cs.state.waiting.reason
+            cs.state.waiting.reason for cs in all_statuses if cs.state and cs.state.waiting and cs.state.waiting.reason
         ]
-        restarts = sum(cs.restart_count for cs in statuses)
+        waiting = [reason for reason in waiting if reason != "PodInitializing"] or waiting
+        waiting = list(dict.fromkeys(waiting))  # drop duplicates
+        restarts = sum(cs.restart_count for cs in all_statuses)
         if phase != "Running" or waiting or not all(cs.ready for cs in statuses):
             reason = ", ".join(waiting) or pod.status.reason or phase
             pod_lines.append(
                 f"{pod.metadata.namespace}/{pod.metadata.name}: {reason} (restarts: {restarts})"
             )
-    problems += len(pod_lines)
+    problems = len(bad_nodes) + len(pod_lines)
 
     embed = discord.Embed(
         title="Cluster status",
         colour=discord.Colour.green() if problems == 0 else discord.Colour.red(),
     )
-    embed.add_field(name="Nodes", value=clip(node_lines, 10), inline=False)
+    embed.add_field(name="Nodes", value=clip(bad_nodes + good_nodes, 10), inline=False)
     embed.add_field(
         name="Pods with problems",
         value=clip(pod_lines) if pod_lines else "None",
@@ -116,9 +118,9 @@ def collect_status() -> discord.Embed:
 
 
 def collect_backups() -> discord.Embed:
-    lines: list[str] = []
-    problems = 0
-    for cj in batch_api.list_cron_job_for_all_namespaces().items:
+    bad: list[str] = []
+    good: list[str] = []
+    for cj in batch_api.list_cron_job_for_all_namespaces(_request_timeout=K8S_TIMEOUT).items:
         name = f"{cj.metadata.namespace}/{cj.metadata.name}"
         last_ok = cj.status.last_successful_time
         flag = "✅"
@@ -128,17 +130,17 @@ def collect_backups() -> discord.Embed:
             flag = "⚠️"
         elif (datetime.now(timezone.utc) - last_ok).total_seconds() > BACKUP_MAX_AGE_HOURS * 3600:
             flag = "⚠️"
-        if flag in ("⚠️", "⏸️"):
-            problems += 1
-        lines.append(f"{flag} {name}: last success {ago(last_ok)}")
+        (good if flag == "✅" else bad).append(f"{flag} {name}: last success {ago(last_ok)}")
+    if not bad and not good:
+        bad.append("⚠️ No CronJobs found")
 
     embed = discord.Embed(
         title="CronJobs and backups",
-        colour=discord.Colour.green() if problems == 0 else discord.Colour.orange(),
+        colour=discord.Colour.orange() if bad else discord.Colour.green(),
     )
     embed.add_field(
         name=f"Warning after {BACKUP_MAX_AGE_HOURS}h without success",
-        value=clip(lines),
+        value=clip(bad + good),
         inline=False,
     )
     return embed
@@ -175,9 +177,12 @@ async def collect_jellyfin() -> discord.Embed:
         detail = f"{s.get('UserName', '?')} on {s.get('DeviceName', '?')} ({s.get('Client', '?')})\n{method}"
         transcoding = s.get("TranscodingInfo")
         if transcoding:
-            accel = transcoding.get("HardwareAccelerationType") or "software"
-            codec = transcoding.get("VideoCodec", "?")
-            detail += f", video: {codec}, acceleration: {accel}"
+            if transcoding.get("IsVideoDirect"):
+                detail += ", video: direct (not transcoded)"
+            else:
+                accel = transcoding.get("HardwareAccelerationType") or "none"
+                codec = transcoding.get("VideoCodec", "?")
+                detail += f", video: {codec}, configured acceleration: {accel}"
         embed.add_field(name=title[:250], value=detail[:1000], inline=False)
     return embed
 
@@ -210,7 +215,6 @@ class HomelabBot(discord.Client):
             batch_api = k8s.BatchV1Api()
         except Exception:
             log.exception("Could not load the kubeconfig; /status and /backups will not work")
-        # Sync to one server only: commands appear instantly (global sync can take up to an hour)
         self.tree.copy_global_to(guild=GUILD)
         await self.tree.sync(guild=GUILD)
 
@@ -267,4 +271,4 @@ async def on_command_error(interaction: discord.Interaction, error: app_commands
 
 if __name__ == "__main__":
     discord.utils.setup_logging(level=logging.INFO)
-    bot.run(TOKEN, log_handler=None)  # logging is already set up above
+    bot.run(TOKEN, log_handler=None)
