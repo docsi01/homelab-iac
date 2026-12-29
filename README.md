@@ -1,11 +1,12 @@
 # **Docsi's homelab**
 
-This homelab project is based on the concept of [Infrastructure as Code](https://en.wikipedia.org/wiki/Infrastructure_as_code), with [GitOps](https://about.gitlab.com/topics/gitops/) automation planned for provisioning, operating, and updating self-hosted services.
+My homelab project is set up as [Infrastructure as Code](https://en.wikipedia.org/wiki/Infrastructure_as_code), with [OpenTofu](https://opentofu.org) and [Ansible](https://docs.ansible.com/). I'm also planning to use [GitOps](https://about.gitlab.com/topics/gitops/) ([Argo CD](https://argoproj.github.io/cd/)) for installing and updating the applications.
 It can be used as a template for setting up your own and customizing it (_the IP addresses are there as a reference_).
 
 ## Overview
 
 I just got into the homelabbing rabbit hole recently, so the project is still in its early stages. I'm planning on running way more services than I do now and switching some up in the process.
+I'm interested in DevOps and Kubernetes, so I chose kubeadm over k3s to learn how a cluster is put together from the ground up. Ansible handles the setup, and I also wanted to try OpenTofu for provisioning the VMs on Proxmox, which has worked well so far.
 If you encounter any issues or have any suggestions, please feel free to open an [issue](https://github.com/docsi01/homelab-iac/issues/new) or [PR](https://github.com/docsi01/homelab-iac/pulls).
 
 ## Environment
@@ -368,7 +369,7 @@ Planned features:
         <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/discord.svg" alt="PoE2 bot"></td>
         <td>PoE2 bot</td>
         <td>namespace <code>poe2-bot</code></td>
-        <td>Tracks Path of Exile 2 player's trade listings and sends a message when something sells</td>
+        <td>Tracks a Path of Exile 2 player's trade listings and sends a message when something sells</td>
     </tr>
     <tr>
         <td><img width="32" src="https://raw.githubusercontent.com/kubernetes/community/main/icons/svg/infrastructure_components/unlabeled/etcd.svg" alt="etcd backup"></td>
@@ -423,78 +424,46 @@ Traefik address `192.168.88.100`_
 
 ## Notes and lessons learned
 
-- `proxmox_download_file` is the preferred way for installing cloud images, also it must end in `.qcow2`.
-- If the image download fails with HTTP 403 "Permission check failed", the API token is missing
-  `Sys.AccessNetwork` on the node.
-- The QEMU guest agent only starts when the VM has the agent option enabled in Proxmox, so the Ansible
-  task checks for the virtio channel first. Enabling the option is a hardware change and needs a full
-  stop and start of the VM.
-- Ansible handlers do not run when a play fails. Settings that must be live (such as
-  `net.ipv4.ip_forward`) are applied directly with `ansible.posix.sysctl`.
-- Ubuntu's containerd package does not create `/etc/containerd/`, so the role creates it before
-  generating the default config.
-- Helm repositories are per user and the playbooks run Helm as root, so on the control plane it is
-  `sudo helm`. Root has no kubeconfig either, so it needs `--kubeconfig /etc/kubernetes/admin.conf`.
-- Unpinned charts can break a rebuild. The Traefik chart already moved its Service settings under
-  `service.spec` once.
-- Pods inherit `home.arpa` as a DNS search domain. A MikroTik wildcard such as `.*\.home\.arpa`
-  therefore also answers `external-name.com.home.arpa`, which sends external lookups from pods to
-  Traefik. The fix is to restrict the entry to single labels (`^[a-z0-9-]+\.home\.arpa$`) or lower
-  `ndots` on the affected pods. In-cluster URLs in Homepage use a trailing dot
-  (`...svc.cluster.local.`) for the same reason.
-- With `ndots: 1`, short names such as `loki.monitoring` stop resolving in that pod. In Grafana it would
-  break both the Prometheus and the Loki data source.
-- SQLite does not belong on NFS. Uptime Kuma and Speedtest Tracker use it, so they keep their data in
-  `hostPath` volumes, are pinned to one node with `nodeSelector` and use `strategy: Recreate`.
-- Glances runs on the Proxmox host (`:61208`). Each Glances tile in Homepage needs a `metric` (for
-  example `sensor:Package id 0`, `fs:/`, `network:vmbr0`), and
-  `curl http://<host>:61208/api/4/sensors` lists the real names.
-- Homepage only sees config changes after a restart, because an init container copies the config from
-  the ConfigMap.
-- Traefik answers 404 for requests without a hostname, so its Homepage tile monitors a real route
-  (`http://homepage.home.arpa`) and not the bare IP.
-- The Vaultwarden web vault and the Bitwarden clients need HTTPS. Plain HTTP only works on
-  `localhost`, for example through `kubectl port-forward`.
-- The Quadro P2200 is a Pascal card and driver branch 580 is the last one that supports it, so the
-  `nvidia` role pins `nvidia-headless-580` and the matching utils/encode/decode libraries. The card has
-  no AV1 support.
-- For GPU passthrough the VM needs `machine = q35` and `pcie = true`, and uses the PCI mapping `p2200`.
-  The host must bind both GPU functions to `vfio-pci`.
-- `nvidia-ctk runtime configure` does not touch `config.toml` but writes a drop-in file
-  (`/etc/containerd/conf.d/99-nvidia.toml`). `containerd config dump | grep nvidia` shows the merged
-  result.
-- NVENC has to be enabled in Jellyfin after the first start (Dashboard, Playback, Transcoding).
-- Pods that fetch metadata need `ndots: 1` or the MikroTik regexp from the DNS note above.
-- An unbounded Jellyfin transcode cache once filled the 60 GB node disk. The kubelet evicted the pod
-  for DiskPressure, and the replacement failed with `UnexpectedAdmissionError` because the single GPU
-  was still held. Transcodes now live on a separate disk. This cleans up the failed pods:
-  `kubectl -n jellyfin delete pod --field-selector=status.phase=Failed`
-- An `emptyDir` is stored on the node's root disk, and the pod's `ephemeral-storage` limit must be higher
-  than its `sizeLimit`.
-- Trying to shrink a VM disk fails with `Cannot shrink ... it is not supported`. `local-lvm` is
-  thin-provisioned, so a larger `disk` in `nodes.tf` costs nothing until it is used.
-- Homepage's Kubernetes integration lists Ingresses, so its ClusterRole needs `get`/`list` on
-  `ingresses` (and `metrics.k8s.io` for the cluster widget). Without it the log fills with `forbidden`
-  errors.
-- The control plane is one VM on one Proxmox host. A rebuild is quick to recover with, but it does not
-  give availability. Extra control-plane VMs would help with VM and upgrade problems, but the host
-  would still be a single point of failure.
-- With `agent { enabled = true }`, `tofu apply` keeps waiting after the VMs are up (5 minutes by
-  default). The provider wants the QEMU guest agent to report IPs, but the cloud image has no agent until
-  `site.yml` installs it. The IPs are static, so `main.tf` sets a short `timeout` and nothing is lost. The
-  agent still has to stay enabled, because the base role only starts it when the virtio channel exists.
-- A rebuilt VM at the same IP has a new SSH host key. `ssh-keygen -R <ip>` removes the old one.
-- Home Assistant stayed on an old version through restarts, because with `:latest` and
-  `imagePullPolicy: IfNotPresent` the node keeps using the image it already has. Now the manifest has a
-  version tag.
-- Kubernetes does not move running pods to a new node. After `k8s-w-4` joined, `k8s-w-1` and `k8s-w-2` were
-  still short on RAM until I restarted some deployments.
-- My iPhone couldn't open `*.home.arpa` because it got the access point's address as its DNS server over Wi-Fi.
-  I had to set it to `192.168.88.1` by hand.
-- The first Transmission exporter I picked (`metalmatze/transmission-exporter`) is archived, and its image
-  has no torrent size or peer metrics.
-- Healthy downloads can show 0 speed for a moment, which is why the stalled alert waits 15 minutes.
-- The HomeKit bridge in Home Assistant only looks for devices when it starts, so it needs a reload after
-  adding new ones.
-- Git on Windows can turn LF line endings into CRLF, which breaks shell scripts in bash. `.gitattributes`
-  forces LF for `*.sh` and `power/`.
+A few things that needed some head scratching to figure out:
+
+### Proxmox & VMs
+
+- Provisioning VMs with OpenTofu was a bit of a pain at first. The first problem was getting the Ubuntu cloud image downloaded. `proxmox_virtual_environment_download_file` is no longer maintained, so I had to switch to `proxmox_download_file`, and the filename had to end in `.qcow2` or it would fail again. Even after switching to that, downloads failed with HTTP 403 because the `tofu@pve` API token was missing `Sys.AccessNetwork` on the node.
+
+- The QEMU guest agent only starts when the option is turned on in the VM's Proxmox settings first, and turning it on later counts as a hardware change that needs a full stop and start. With `agent { enabled = true }`, `tofu apply` also sat there waiting up to 5 minutes after the VMs boot because the cloud image didn't actually have the agent until `site.yml` installed it. Now since all the IPs are static anyway, `main.tf` just sets a short `timeout` and moves on, while keeping the option enabled so the base role sees the virtio channel and starts the agent later.
+
+- Proxmox refuses to shrink VM disks (`Cannot shrink ... it is not supported`), so `disk` in `nodes.tf` can only stay the same or go up. Luckily `local-lvm` is thin-provisioned, so bumping the size doesn't take up space until it's actually used.
+
+- Rebuilding a VM at the same IP gives it a new SSH host key, so run `ssh-keygen -R <ip>` to clear the old one.
+
+### Kubernetes & Helm
+
+- During node setup, Ubuntu's `containerd` package didn't create `/etc/containerd/` on its own, so the base role has to make that folder first before generating the default config. Then Helm repos are per user and the playbooks run Helm as root, running it on the control plane means using `sudo helm`. Root doesn't have a kubeconfig configured either, so it also needs `--kubeconfig /etc/kubernetes/admin.conf`. Leaving Helm charts unpinned can also break a rebuild later on, which already happened once with Traefik, when the chart moved its Service settings under `service.spec`.
+
+- An `emptyDir` volume sits on the node's root disk, so the pod's `ephemeral-storage` limit has to be higher than its `sizeLimit`. And when `k8s-w-4` joined the cluster, nothing shifted over on its own because Kubernetes doesn't move pods that are already running. `k8s-w-1` and `k8s-w-2` just stayed short on RAM until I restarted some deployments and let them reschedule onto the new node. It's also still just a single control plane VM (`k8s-cp-1`) on one Proxmox host, so it doesn't give real availability, just a quick rebuild when I need to recover from something.
+
+### Networking & DNS
+
+- Pods inherit `home.arpa` as a DNS search domain, so a MikroTik wildcard like `.*\.home\.arpa` also matches `external-name.com.home.arpa` and sends external lookups (like metadata fetches) to Traefik. Restricting the regex to single labels (`^[a-z0-9-]+\.home\.arpa$`) fixes it. Setting `ndots: 1` on a pod also works around it, though that breaks short names like `loki.monitoring`.
+- Traefik returns 404 if you hit it without a hostname.
+
+### GPU & Jellyfin
+
+- The Quadro P2200 is a Pascal card, and branch 580 is the last driver that supports it, so the `nvidia` role pins `nvidia-headless-580` with the matching utils/encode/decode packages (and no AV1 support).
+- For GPU passthrough, the VM needs `machine = q35`, `pcie = true`, and the `p2200` PCI mapping, and the host has to bind both GPU functions to `vfio-pci`.
+- Don't forget to enable NVENC in Jellyfin after the first start, otherwise hardware transcoding won't work.
+- An unbounded Jellyfin transcode cache filled up the 60 GB node disk once, so I increased its size to 100 GB which didn't help, kubelet evicted the pod for DiskPressure and the new one failed with `UnexpectedAdmissionError` because the GPU was still held, so transcodes live on the `hdd` now.
+
+### Apps
+
+- Uptime Kuma and Speedtest Tracker use SQLite, so I keep their data on `hostPath` volumes instead of NFS.
+- Homepage copies its config from the ConfigMap with an init container, so changes don't show up until you restart it.
+- Vaultwarden's web vault and the Bitwarden clients need HTTPS. Plain HTTP only works on `localhost`.
+- Home Assistant stayed on an old version through restarts because `:latest` with `imagePullPolicy: IfNotPresent` just keeps reusing the image already on the node.
+- Home Assistant's HomeKit bridge only checks for devices on startup, so you have to reload it after adding new ones.
+- Healthy downloads can show 0 speed for a bit, so the stalled alert waits 15 minutes before firing.
+
+### Ansible & Git
+
+- Ansible handlers don't run when a play fails, so anything that needs to be active right away (like `net.ipv4.ip_forward`) gets applied directly with `ansible.posix.sysctl`.
+- Git on Windows can turn LF line endings into CRLF and break bash scripts, so `.gitattributes` forces LF for `*.sh` and `power/`.

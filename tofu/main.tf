@@ -31,9 +31,14 @@ resource "proxmox_virtual_environment_vm" "node" {
     up_delay = each.value.role == "control-plane" ? 30 : 10
   }
 
+  # only new VMs need the shorter timeout
+  lifecycle {
+    ignore_changes = [agent[0].timeout]
+  }
+
   agent {
     enabled = true
-    timeout = "5m" # cloud image has no guest agent until ansible installs it, without this apply hangs forever
+    timeout = "30s" # ansible installs the agent later and the IPs are static, no point in waiting longer
   }
 
   disk {
@@ -55,7 +60,7 @@ resource "proxmox_virtual_environment_vm" "node" {
       discard      = "on"
     }
   }
-  
+
   network_device {
     bridge = "vmbr0"
   }
