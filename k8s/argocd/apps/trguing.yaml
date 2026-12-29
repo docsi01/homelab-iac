@@ -12,4 +12,7 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: trguing
-  # no syncPolicy yet, so nothing changes until I press Sync
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false
