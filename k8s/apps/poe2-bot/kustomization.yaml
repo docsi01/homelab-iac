@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - poe2-bot.yaml
+# same as homelab-bot: a code change restarts the bot, and building needs --load-restrictor LoadRestrictionsNone
+configMapGenerator:
+  - name: poe2-bot-code
+    namespace: poe2-bot
+    files:
+      - ../../../bot_poe2/bot.py
+      - ../../../bot_poe2/activity.py
+      - ../../../bot_poe2/sales.py
+      - ../../../bot_poe2/trade.py
+      - ../../../bot_poe2/requirements.txt

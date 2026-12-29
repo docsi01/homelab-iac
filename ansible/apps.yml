@@ -4,56 +4,60 @@
   environment:
     KUBECONFIG: /etc/kubernetes/admin.conf
   vars:
-    apps_dir: "{{ playbook_dir }}/../k8s/apps"
+    repo_dir: "{{ playbook_dir }}/.."
+    dest_dir: /opt/homelab
   tasks:
+    - name: Create the folders on the control plane
+      ansible.builtin.file:
+        path: "{{ dest_dir }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: [k8s/apps, bot, bot_poe2]
+
     - name: Copy app manifests to the control plane
       ansible.builtin.copy:
-        src: "{{ apps_dir }}/"
-        dest: /opt/apps/
+        src: "{{ repo_dir }}/k8s/apps/"
+        dest: "{{ dest_dir }}/k8s/apps/"
         mode: "0644"
-
-    - name: Apply Uptime Kuma, Speedtest Tracker, Homepage, Jellyfin, Vaultwarden (+ backup), Homelab Bot, PoE2 Bot, Home Assistant, TrguiNG, power button
-      ansible.builtin.command: "kubectl apply -f /opt/apps/{{ item }}.yaml"
-      # order matters: vaultwarden-backup needs the namespace vaultwarden creates
-      loop: [uptime-kuma, speedtest-tracker, homepage, jellyfin, vaultwarden, vaultwarden-backup, homelab-bot, poe2-bot, homeassistant, trguing, power]
-
-    - name: Look up the etcd image this cluster runs
-      ansible.builtin.command: >
-        kubectl -n kube-system get pod etcd-{{ inventory_hostname }}
-        -o jsonpath={.spec.containers[0].image}
-      register: etcd_image
-      changed_when: false
-
-    - name: Apply the etcd backup job
-      ansible.builtin.shell: >
-        sed "s|ETCD_IMAGE|{{ etcd_image.stdout }}|" /opt/apps/etcd-backup.yaml
-        | kubectl apply -f -
+        directory_mode: "0755"
 
     - name: Copy the bot code to the control plane
       ansible.builtin.copy:
-        src: "{{ playbook_dir }}/../bot/bot.py"
-        dest: /opt/apps/bot.py
+        src: "{{ repo_dir }}/{{ item }}"
+        dest: "{{ dest_dir }}/{{ item }}"
         mode: "0644"
+      loop:
+        - bot/bot.py
+        - bot_poe2/bot.py
+        - bot_poe2/activity.py
+        - bot_poe2/sales.py
+        - bot_poe2/trade.py
+        - bot_poe2/requirements.txt
 
-    - name: Bot code ConfigMap
-      ansible.builtin.shell: >
-        kubectl -n homelab-bot create configmap bot-code
-        --from-file=bot.py=/opt/apps/bot.py --dry-run=client -o yaml | kubectl apply -f -
+    - name: Apply the apps
+      ansible.builtin.command: "kubectl apply -f {{ dest_dir }}/k8s/apps/{{ item }}"
+      loop:
+        [
+          uptime-kuma,
+          speedtest-tracker,
+          homepage,
+          jellyfin,
+          vaultwarden/vaultwarden.yaml,
+          vaultwarden,
+          homeassistant,
+          trguing,
+          power,
+          etcd-backup,
+        ]
+      register: applied
+      changed_when: "'created' in applied.stdout or 'configured' in applied.stdout"
 
-    - name: Copy the PoE2 bot code to the control plane
-      ansible.builtin.copy:
-        src: "{{ playbook_dir }}/../bot_poe2/{{ item }}"
-        dest: /opt/apps/poe2-bot/
-        mode: "0644"
-      loop: [bot.py, activity.py, sales.py, trade.py, requirements.txt]
-
-    - name: PoE2 bot code ConfigMap
-      ansible.builtin.shell: >
-        kubectl -n poe2-bot create configmap poe2-bot-code
-        --from-file=/opt/apps/poe2-bot/ --dry-run=client -o yaml | kubectl apply -f -
-      register: poe2_code
-      changed_when: "'unchanged' not in poe2_code.stdout"
-
-    - name: Restart the PoE2 bot when its code changed
-      ansible.builtin.command: kubectl -n poe2-bot rollout restart deploy/poe2-bot
-      when: poe2_code is changed
+    - name: Apply the bots together with their code
+      ansible.builtin.shell: |
+        set -o pipefail
+        kubectl kustomize --load-restrictor LoadRestrictionsNone {{ dest_dir }}/k8s/apps/{{ item }} | kubectl apply -f -
+      args:
+        executable: /bin/bash
+      loop: [homelab-bot, poe2-bot]
+      register: bots
+      changed_when: "'created' in bots.stdout or 'configured' in bots.stdout"

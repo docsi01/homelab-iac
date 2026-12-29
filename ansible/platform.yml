@@ -36,7 +36,7 @@
 
     - name: MetalLB
       ansible.builtin.command: >
-        helm upgrade --install metallb metallb/metallb
+        helm upgrade --install metallb metallb/metallb --version 0.16.2
         -n metallb-system --create-namespace --wait --timeout 5m
 
     - name: MetalLB address pool (retry until the webhook is ready)
@@ -48,13 +48,13 @@
 
     - name: Traefik
       ansible.builtin.command: >
-        helm upgrade --install traefik traefik/traefik
+        helm upgrade --install traefik traefik/traefik --version 43.1.0
         -n traefik --create-namespace -f /opt/platform/traefik-values.yaml
         --wait --timeout 5m
 
     - name: NFS dynamic provisioner
       ansible.builtin.command: >
-        helm upgrade --install nfs-provisioner nfs-subdir/nfs-subdir-external-provisioner
+        helm upgrade --install nfs-provisioner nfs-subdir/nfs-subdir-external-provisioner --version 4.0.18
         -n nfs-provisioner --create-namespace -f /opt/platform/nfs-values.yaml
         --wait --timeout 5m
 
@@ -73,7 +73,7 @@
 
     - name: NVIDIA device plugin
       ansible.builtin.command: >
-        helm upgrade --install nvdp nvdp/nvidia-device-plugin
+        helm upgrade --install nvdp nvdp/nvidia-device-plugin --version 0.20.2
         -n nvidia-device-plugin --create-namespace
         -f /opt/platform/nvdp-values.yaml
         --kubeconfig /etc/kubernetes/admin.conf
@@ -81,7 +81,7 @@
         
     - name: cert-manager
       ansible.builtin.command: >
-        helm upgrade --install cert-manager jetstack/cert-manager
+        helm upgrade --install cert-manager jetstack/cert-manager --version v1.21.3
         -n cert-manager --create-namespace --set crds.enabled=true
         --wait --timeout 5m
 

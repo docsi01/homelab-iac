@@ -25,7 +25,6 @@
   ansible.builtin.debug:
     var: smi.stdout_lines
 
-# NVIDIA Container Toolkit
 - name: Add the NVIDIA container toolkit repository
   ansible.builtin.shell: |
     set -o pipefail

@@ -2,6 +2,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: poe2-bot
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 ---
 # accounts.json, items.json and rates.json live here
 apiVersion: v1
@@ -9,6 +11,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: poe2-bot-data
   namespace: poe2-bot
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   storageClassName: nfs
   accessModes: [ReadWriteOnce]

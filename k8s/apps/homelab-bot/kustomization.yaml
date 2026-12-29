@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - homelab-bot.yaml
+# the name gets a hash of the code, so the bot restarts when bot.py changes
+# the code is outside this folder, so building it needs --load-restrictor LoadRestrictionsNone
+configMapGenerator:
+  - name: bot-code
+    namespace: homelab-bot
+    files:
+      - ../../../bot/bot.py
