@@ -80,8 +80,9 @@ jobs:
       - name: Show the error from Claude
         if: failure() && steps.claude.outcome == 'failure'
         run: |
-          jq -r '.[] | select(.type == "result" and .is_error) | .result // (.errors // [] | join(", ")) | .[0:500]' \
-            "$RUNNER_TEMP/claude-execution-output.json"
+          reason="$(jq -r '.[] | select(.type == "result" and .is_error) | .result // (.errors // [] | join(", ")) | .[0:500]' \
+            "$RUNNER_TEMP/claude-execution-output.json" | tr '\r\n' '  ')"
+          echo "::error title=Claude::${reason:-no reason given}"
       - name: Post the summary
         env:
           OUTPUT: ${{ steps.claude.outputs.structured_output }}
