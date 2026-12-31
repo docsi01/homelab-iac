@@ -39,10 +39,10 @@ If you encounter any issues or have any suggestions, please feel free to open an
 - [x] Nightly etcd and Vaultwarden backups to the NAS
 - [x] Discord bot for cluster and backup status
 - [x] Safe shutdown of the whole lab from a password-protected button
+- [x] CI/CD platform (GitHub Actions)
 
 Planned features:
 
-- [ ] CI/CD platform (GitHub Actions)
 - [ ] Infrastructure testing
 - [ ] Automated version update (with approval)
 - [ ] Encrypted secrets in Git (SOPS)
