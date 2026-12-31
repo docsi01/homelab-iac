@@ -1,0 +1,7 @@
+skip_list:
+  - yaml
+  - name[casing]
+  - var-naming[no-role-prefix]
+  - no-handler
+  - no-changed-when
+  - risky-shell-pipe
