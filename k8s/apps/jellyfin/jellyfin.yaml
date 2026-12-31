@@ -73,6 +73,8 @@ spec:
             - name: downloads
               mountPath: /downloads
               readOnly: true
+            - name: transcodes
+              mountPath: /cache/transcodes
       volumes:
         - name: config
           hostPath:
@@ -91,6 +93,10 @@ spec:
             server: 192.168.88.21
             path: /Download
             readOnly: true
+        - name: transcodes
+          hostPath:
+            path: /var/lib/scratch/jellyfin-transcodes
+            type: Directory
 ---
 apiVersion: v1
 kind: Service
