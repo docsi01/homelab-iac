@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-KUBE_VERSION=1.32.0 # change this after a cluster upgrade
+KUBE_VERSION=1.37.0 # change this after a cluster upgrade
 CRDS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 
 check() {
