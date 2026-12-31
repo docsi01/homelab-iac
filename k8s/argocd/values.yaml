@@ -28,21 +28,21 @@ server:
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 224Mi
     limits:
       memory: 256Mi
 controller:
   resources:
     requests:
       cpu: 100m
-      memory: 384Mi
+      memory: 608Mi
     limits:
       memory: 1Gi
 repoServer:
   resources:
     requests:
       cpu: 50m
-      memory: 128Mi
+      memory: 256Mi
     limits:
       memory: 512Mi
 redis:
