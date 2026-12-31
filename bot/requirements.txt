@@ -1,4 +1,4 @@
-discord.py
-python-dotenv
-kubernetes
-httpx
+discord.py==2.7.1
+python-dotenv==1.2.5
+kubernetes==37.0.3
+httpx==0.29.0

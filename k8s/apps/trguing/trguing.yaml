@@ -80,14 +80,14 @@ spec:
           args:
             - |
               curl -fsSL --retry 5 -o /tmp/web.zip \
-                "https://github.com/openscopeproject/TrguiNG/releases/download/v${VERSION}/trguing-web-v${VERSION}.zip"
+                "https://github.com/openscopeproject/TrguiNG/releases/download/${VERSION}/trguing-web-${VERSION}.zip"
               echo "${SHA256}  /tmp/web.zip" | sha256sum -c
               unzip -q -o /tmp/web.zip -d /web
               test -f /web/index.html
           env:
-            # to update: change both, the sha256 is on the github release page
+            # renovate: release=openscopeproject/TrguiNG
             - name: VERSION
-              value: "1.5.1"
+              value: v1.5.1
             - name: SHA256
               value: d3c7b3397989f1c343c2e2fe699b3c8fd095562adc11d590e8146c6bf4e735e8
           securityContext:
@@ -153,7 +153,7 @@ metadata:
   namespace: trguing
   annotations:
     cert-manager.io/cluster-issuer: homelab-ca
-    cert-manager.io/usages: "digital signature,key encipherment,server auth"   # iphones refuse certs without server auth
+    cert-manager.io/usages: "digital signature,key encipherment,server auth" # iphones refuse certs without server auth
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
 spec:
   ingressClassName: traefik

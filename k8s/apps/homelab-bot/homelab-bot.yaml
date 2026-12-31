@@ -70,8 +70,7 @@ spec:
           command: ["/bin/sh", "-c"]
           args:
             - >
-              pip install --no-cache-dir --target /tmp/pylib
-              discord.py python-dotenv kubernetes httpx
+              pip install --no-cache-dir --target /tmp/pylib -r /app/requirements.txt
               && exec python /app/bot.py
           env:
             - name: PYTHONPATH

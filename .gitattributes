@@ -4,4 +4,5 @@ power/* text eol=lf
 # the bot ConfigMaps are named after a hash of these
 bot/*.py text eol=lf
 bot_poe2/*.py text eol=lf
+bot/requirements.txt text eol=lf
 bot_poe2/requirements.txt text eol=lf
