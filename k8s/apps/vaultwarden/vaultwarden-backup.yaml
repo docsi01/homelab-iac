@@ -19,7 +19,7 @@ spec:
             kubernetes.io/hostname: k8s-w-1
           containers:
             - name: backup
-              image: keinos/sqlite3:latest
+              image: keinos/sqlite3:3.55.0
               command: ["/bin/sh", "-c"]
               args:
                 - |

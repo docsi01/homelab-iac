@@ -34,6 +34,7 @@
       ansible.builtin.command: helm repo update
       changed_when: false
 
+    # renovate: chart=metallb repo=https://metallb.github.io/metallb
     - name: MetalLB
       ansible.builtin.command: >
         helm upgrade --install metallb metallb/metallb --version 0.16.2
@@ -46,12 +47,14 @@
       retries: 12
       delay: 10
 
+    # renovate: chart=traefik repo=https://traefik.github.io/charts
     - name: Traefik
       ansible.builtin.command: >
         helm upgrade --install traefik traefik/traefik --version 43.1.0
         -n traefik --create-namespace -f /opt/platform/traefik-values.yaml
         --wait --timeout 5m
 
+    # renovate: chart=nfs-subdir-external-provisioner repo=https://kubernetes-sigs.github.io/nfs-subdir-external-provisioner/
     - name: NFS dynamic provisioner
       ansible.builtin.command: >
         helm upgrade --install nfs-provisioner nfs-subdir/nfs-subdir-external-provisioner --version 4.0.18
@@ -71,6 +74,7 @@
         KUBECONFIG: /etc/kubernetes/admin.conf
       changed_when: false
 
+    # renovate: chart=nvidia-device-plugin repo=https://nvidia.github.io/k8s-device-plugin
     - name: NVIDIA device plugin
       ansible.builtin.command: >
         helm upgrade --install nvdp nvdp/nvidia-device-plugin --version 0.20.2
@@ -79,6 +83,7 @@
         --kubeconfig /etc/kubernetes/admin.conf
         --wait --timeout 5m
         
+    # renovate: chart=cert-manager repo=https://charts.jetstack.io
     - name: cert-manager
       ansible.builtin.command: >
         helm upgrade --install cert-manager jetstack/cert-manager --version v1.22.0

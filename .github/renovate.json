@@ -1,0 +1,76 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":semanticCommitsDisabled"],
+  "timezone": "Europe/Budapest",
+  "schedule": ["* 0-8 * * 6"],
+  "prConcurrentLimit": 5,
+  "automerge": false,
+  "enabledManagers": ["argocd", "kubernetes", "github-actions", "pip_requirements", "custom.regex"],
+  "argocd": {
+    "managerFilePatterns": ["/^k8s/argocd/apps/.+\\.yaml$/"]
+  },
+  "kubernetes": {
+    "managerFilePatterns": ["/^k8s/apps/.+\\.yaml$/"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "helm charts that Ansible installs",
+      "managerFilePatterns": ["/^ansible/.+\\.yml$/"],
+      "matchStrings": [
+        "# renovate: chart=(?<depName>[\\w-]+) repo=(?<registryUrl>\\S+)\\s[^#]*?version:? (?<currentValue>v?\\d+\\.\\d+\\.\\d+)"
+      ],
+      "datasourceTemplate": "helm"
+    },
+    {
+      "customType": "regex",
+      "description": "image tags in the helm values",
+      "managerFilePatterns": ["/^k8s/helm/.+-values\\.yaml$/"],
+      "matchStrings": [
+        "# renovate: image=(?<depName>\\S+)\\s+tag: (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Argo CD apps, always master",
+      "matchManagers": ["argocd"],
+      "matchPackageNames": ["/docsi01/homelab-iac/"],
+      "enabled": false
+    },
+    {
+      "description": "has to be the same version as etcd in the cluster, changes with a Kubernetes upgrade",
+      "matchPackageNames": ["registry.k8s.io/etcd"],
+      "enabled": false
+    },
+    {
+      "description": "major versions wait for a tick in the dependency dashboard",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "broken releases usually get fixed within a few days",
+      "matchDatasources": ["helm", "pypi", "github-tags"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "the Claude action has a new version almost every day",
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions",
+      "schedule": ["* 0-8 1 * *"]
+    },
+    {
+      "matchFileNames": ["ansible/platform.yml"],
+      "prBodyNotes": ["**Argo CD doesn't deploy this.** Run `ansible-playbook platform.yml` after merging."]
+    },
+    {
+      "matchFileNames": ["ansible/argocd.yml"],
+      "prBodyNotes": ["**Argo CD doesn't deploy this.** Run `ansible-playbook argocd.yml` after merging."]
+    },
+    {
+      "matchPackageNames": ["argo-cd", "cert-manager"],
+      "prBodyNotes": ["Check first that this version supports the Kubernetes version of the cluster."]
+    }
+  ]
+}
