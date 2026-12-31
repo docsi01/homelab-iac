@@ -30,6 +30,15 @@
         "# renovate: image=(?<depName>\\S+)\\s+tag: (?<currentValue>\\S+)"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "files from GitHub releases, updates the version and the checksum",
+      "managerFilePatterns": ["/^k8s/apps/.+\\.yaml$/"],
+      "matchStrings": [
+        "# renovate: release=(?<depName>\\S+)\\s+- name: VERSION\\s+value: (?<currentValue>\\S+)\\s+- name: SHA256\\s+value: (?<currentDigest>[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "github-release-attachments"
     }
   ],
   "packageRules": [
@@ -51,7 +60,7 @@
     },
     {
       "description": "broken releases usually get fixed within a few days",
-      "matchDatasources": ["helm", "pypi", "github-tags"],
+      "matchDatasources": ["helm", "pypi", "github-tags", "github-release-attachments"],
       "minimumReleaseAge": "3 days"
     },
     {
