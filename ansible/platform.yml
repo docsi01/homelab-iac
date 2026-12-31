@@ -5,6 +5,8 @@
     KUBECONFIG: /etc/kubernetes/admin.conf
   vars:
     platform_dir: "{{ playbook_dir }}/../k8s/platform"
+    # renovate: chart=traefik repo=https://traefik.github.io/charts
+    traefik_chart_version: 43.1.0
   tasks:
     - name: Install helm
       ansible.builtin.shell: >
@@ -47,10 +49,19 @@
       retries: 12
       delay: 10
 
-    # renovate: chart=traefik repo=https://traefik.github.io/charts
+    # helm only installs CRDs the first time and never updates them
+    - name: Traefik CRDs
+      ansible.builtin.shell: >
+        set -o pipefail;
+        helm show crds traefik/traefik --version {{ traefik_chart_version }}
+        | kubectl apply --server-side --force-conflicts -f -
+      args:
+        executable: /bin/bash
+      changed_when: false
+
     - name: Traefik
       ansible.builtin.command: >
-        helm upgrade --install traefik traefik/traefik --version 43.1.0
+        helm upgrade --install traefik traefik/traefik --version {{ traefik_chart_version }}
         -n traefik --create-namespace -f /opt/platform/traefik-values.yaml
         --wait --timeout 5m
 
