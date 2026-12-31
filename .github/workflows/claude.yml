@@ -77,6 +77,11 @@ jobs:
             --allowedTools "mcp__github_inline_comment__create_inline_comment"
             --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch"
             --json-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
+      - name: Show the error from Claude
+        if: failure() && steps.claude.outcome == 'failure'
+        run: |
+          jq -r '.[] | select(.type == "result" and .is_error) | .result // (.errors // [] | join(", ")) | .[0:500]' \
+            "$RUNNER_TEMP/claude-execution-output.json"
       - name: Post the summary
         env:
           OUTPUT: ${{ steps.claude.outputs.structured_output }}
