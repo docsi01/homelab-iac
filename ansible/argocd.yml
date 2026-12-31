@@ -6,9 +6,8 @@
     KUBECONFIG: /etc/kubernetes/admin.conf
   vars:
     argocd_dir: "{{ playbook_dir }}/../k8s/argocd"
-    # chart 10.2.2 is Argo CD v3.4.6, 3.4 is the last one tested on Kubernetes 1.32
-    # upgrade the cluster before going to 3.5 (needs 1.33) or 3.6 (needs 1.34)
-    argocd_chart_version: 10.2.2
+    # chart 10.21.2 is Argo CD v3.6.7
+    argocd_chart_version: 10.21.2
   tasks:
     - name: Create the folder on the control plane
       ansible.builtin.file:

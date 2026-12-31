@@ -1,0 +1,189 @@
+# upgrades the cluster by one minor version, kubeadm can't skip any
+#   ansible-playbook upgrade.yml -e k8s_version=1.33.13
+# only the checks, changes nothing:
+#   ansible-playbook upgrade.yml -e k8s_version=1.33.13 --tags checks
+- name: Check the cluster and save etcd
+  hosts: control_plane
+  become: true
+  any_errors_fatal: true
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  tasks:
+    - name: Check that a full version was given
+      ansible.builtin.assert:
+        that: (k8s_version | default('')) is match('^1\.\d+\.\d+$')
+        fail_msg: "Add the version, for example: -e k8s_version=1.33.13"
+      tags: checks
+
+    - name: Read the nodes
+      ansible.builtin.command: kubectl get nodes -o json
+      register: upgrade_nodes
+      changed_when: false
+      check_mode: false
+      tags: checks
+
+    - name: Check that every node is Ready and at most one minor version behind
+      ansible.builtin.assert:
+        that:
+          - (item.status.conditions | selectattr('type', 'equalto', 'Ready') | first).status == 'True'
+          - current_minor in [target_minor - 1, target_minor]
+          - item.status.nodeInfo.kubeletVersion is version('v' ~ k8s_version, '<=')
+        fail_msg: "{{ item.metadata.name }} is on {{ item.status.nodeInfo.kubeletVersion }} or not Ready, can't go to {{ k8s_version }}"
+      vars:
+        current_minor: "{{ item.status.nodeInfo.kubeletVersion.split('.')[1] | int }}"
+        target_minor: "{{ k8s_version.split('.')[1] | int }}"
+      loop: "{{ (upgrade_nodes.stdout | from_json)['items'] }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
+      tags: checks
+
+    - name: Folder for the etcd snapshots
+      ansible.builtin.file:
+        path: /root/etcd-before-upgrade
+        state: directory
+        mode: "0700"
+
+    # runs in the etcd pod, so the tool always has the same version as etcd
+    - name: Save etcd
+      ansible.builtin.command: >
+        kubectl -n kube-system exec etcd-{{ inventory_hostname }} --
+        etcdctl --endpoints=https://127.0.0.1:2379
+        --cacert=/etc/kubernetes/pki/etcd/ca.crt
+        --cert=/etc/kubernetes/pki/etcd/server.crt
+        --key=/etc/kubernetes/pki/etcd/server.key
+        snapshot save /var/lib/etcd/before-upgrade.db
+      args:
+        creates: "/root/etcd-before-upgrade/before-{{ k8s_version }}.db"
+
+    - name: Move the snapshot out of the etcd folder
+      ansible.builtin.command: mv /var/lib/etcd/before-upgrade.db /root/etcd-before-upgrade/before-{{ k8s_version }}.db
+      args:
+        creates: "/root/etcd-before-upgrade/before-{{ k8s_version }}.db"
+
+# the control plane is first in the k8s group, the workers follow one by one
+- name: Upgrade the nodes
+  hosts: k8s
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    minor: "{{ k8s_version.split('.')[:2] | join('.') }}"
+    control_plane_node: "{{ groups['control_plane'][0] }}"
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  tasks:
+    # the key expires every few years, then apt says EXPKEYSIG
+    - name: Get the current signing key
+      ansible.builtin.shell: >
+        set -o pipefail;
+        curl -fsSL https://pkgs.k8s.io/core:/stable:/v{{ minor }}/deb/Release.key
+        | gpg --batch --yes --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    - name: Switch to the package repository of the new version
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/kubernetes.list
+        content: "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v{{ minor }}/deb/ /\n"
+        mode: "0644"
+
+    - name: Install kubeadm
+      ansible.builtin.apt:
+        name: "kubeadm={{ k8s_version }}-*"
+        update_cache: true
+        allow_change_held_packages: true
+
+    - name: Upgrade the control plane
+      ansible.builtin.command: kubeadm upgrade apply v{{ k8s_version }} -y
+      register: control_plane_upgrade
+      changed_when: true
+      when: inventory_hostname in groups['control_plane']
+
+    - name: Upgrade the node config
+      ansible.builtin.command: kubeadm upgrade node
+      changed_when: true
+      when: inventory_hostname not in groups['control_plane']
+
+    # kubelet 1.35 doesn't start with this flag, kubeadm should have removed it already
+    - name: Remove the old pause image flag
+      ansible.builtin.replace:
+        path: /var/lib/kubelet/kubeadm-flags.env
+        regexp: '\s?--pod-infra-container-image=[^\s"]+'
+        replace: ""
+      when: k8s_version is version('1.35', '>=')
+
+    - name: Move the pods off this node
+      ansible.builtin.command: >
+        kubectl drain {{ inventory_hostname }}
+        --ignore-daemonsets --delete-emptydir-data --timeout=5m
+      changed_when: true
+      delegate_to: "{{ control_plane_node }}"
+
+    - name: Install kubelet and kubectl
+      ansible.builtin.apt:
+        name:
+          - "kubelet={{ k8s_version }}-*"
+          - "kubectl={{ k8s_version }}-*"
+        allow_change_held_packages: true
+
+    - name: Hold the packages again
+      ansible.builtin.dpkg_selections:
+        name: "{{ item }}"
+        selection: hold
+      loop: [kubelet, kubeadm, kubectl]
+
+    - name: Restart kubelet
+      ansible.builtin.systemd:
+        name: kubelet
+        state: restarted
+        daemon_reload: true
+
+    - name: Wait until the node is back on the new version
+      ansible.builtin.command: >
+        kubectl get node {{ inventory_hostname }}
+        -o jsonpath='{.status.nodeInfo.kubeletVersion} {.status.conditions[?(@.type=="Ready")].status}'
+      register: node_state
+      until: node_state.stdout == 'v' ~ k8s_version ~ ' True'
+      retries: 30
+      delay: 5
+      changed_when: false
+      delegate_to: "{{ control_plane_node }}"
+
+    # jellyfin fails if it gets scheduled before the device plugin is back
+    - name: Wait for the daemonsets on this node
+      ansible.builtin.command: >
+        kubectl wait pod -A --for=condition=Ready --timeout=20s
+        --field-selector=spec.nodeName={{ inventory_hostname }}
+      register: node_pods
+      until: node_pods.rc == 0
+      retries: 12
+      delay: 5
+      changed_when: false
+      delegate_to: "{{ control_plane_node }}"
+
+    - name: Wait for the GPU
+      ansible.builtin.command: >
+        kubectl get node {{ inventory_hostname }}
+        -o jsonpath='{.status.allocatable.nvidia\.com/gpu}'
+      register: node_gpu
+      until: node_gpu.stdout | int > 0
+      retries: 24
+      delay: 5
+      changed_when: false
+      delegate_to: "{{ control_plane_node }}"
+      when: inventory_hostname in groups['gpu']
+
+    - name: Allow pods on this node again
+      ansible.builtin.command: kubectl uncordon {{ inventory_hostname }}
+      changed_when: true
+      delegate_to: "{{ control_plane_node }}"
+
+    - name: Wait until every deployment is back
+      ansible.builtin.command: kubectl wait deployment -A --all --for=condition=Available --timeout=60s
+      register: deployments
+      until: deployments.rc == 0
+      retries: 6
+      delay: 5
+      changed_when: false
+      delegate_to: "{{ control_plane_node }}"

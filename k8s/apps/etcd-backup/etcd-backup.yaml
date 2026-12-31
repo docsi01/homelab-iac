@@ -66,10 +66,10 @@ spec:
               operator: Exists
               effect: NoSchedule
           initContainers:
-            # etcd's image has no shell, so each step is a plain etcdctl call
+            # etcd's image has no shell, so each step is a plain etcdctl or etcdutl call
             # same version as the etcd pod in kube-system, update both images after a kubernetes upgrade
             - name: snapshot
-              image: registry.k8s.io/etcd:3.5.24-0
+              image: registry.k8s.io/etcd:3.7.0-0
               command:
                 - etcdctl
                 - --endpoints=https://127.0.0.1:2379
@@ -87,9 +87,9 @@ spec:
                   mountPath: /backup
                   subPath: etcd
             - name: verify
-              image: registry.k8s.io/etcd:3.5.24-0
+              image: registry.k8s.io/etcd:3.7.0-0
               command:
-                - etcdctl
+                - etcdutl
                 - snapshot
                 - status
                 - /backup/.new.db
