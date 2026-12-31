@@ -67,6 +67,7 @@ grafana:
     enabled: true
     existingSecret: grafana-renderer
     image:
+      # renovate: image=grafana/grafana-image-renderer
       tag: v5.12.14
       pullPolicy: IfNotPresent
     resources:
