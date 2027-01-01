@@ -1,0 +1,4 @@
+creation_rules:
+  - path_regex: \.enc\.yaml$
+    encrypted_suffix: Templates
+    age: age1agljma3gj7zu7mjhga0q5qsf756jlhd95fj4khxrss98m5whzpzqm87qvz
