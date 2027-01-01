@@ -1,0 +1,26 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: grafana-admin
+    namespace: monitoring
+spec:
+    secretTemplates:
+        - name: ENC[AES256_GCM,data:bMfAHlD0sVby6dECIg==,iv:HHGwLk+IlKW1IlDR6aqtzavuVJJ7/Vn5HqZiso2v4yY=,tag:v4r3V7GgHA6s0GoT+xBayQ==,type:str]
+          stringData:
+            admin-password: ENC[AES256_GCM,data:i74EMBs0Nu/3SQ==,iv:Pngje7Fw0ltmKL3q3XqFARllPy0PN6u1IaK0PmaYZkw=,tag:bxwJ1kWjjI6c5ceLFkqfpA==,type:str]
+            admin-user: ENC[AES256_GCM,data:thFYCiQ=,iv:L+xG4X6QDMXAZRcB2GurRK04zubkVdaaN/VrAfKVX84=,tag:YpaHowkicM7Qvuyw1nfJ5Q==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBnS3M4YnpWeVMvOGJoNGJR
+            MUtrZlk5elh3eUYyU0dMU2lqelpVQyswclJFCkIxa0c3bytoYTBTQ2lXeXZjbnFR
+            VlZseUdDc0xKYUVaKytpbmc4c1JWVEEKLS0tIHRwa1N4aDVHMmRENWM5SHQzTmMy
+            YWgrT0lPdWt4Q3QycGM3VVhNLzdkM0EKB9JqwtqoN7kXZAtQJLdR0R2g5DfXhTNz
+            3zYXuTlPAhGQezP27Ft9E/R/mrbi2nz7UCAz5s6QWuEHcpEIPI9vlA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1agljma3gj7zu7mjhga0q5qsf756jlhd95fj4khxrss98m5whzpzqm87qvz
+    encrypted_regex: (Templates|^data|^stringData)$
+    lastmodified: "2027-01-01T20:51:13Z"
+    mac: ENC[AES256_GCM,data:WXpQz/vwHS3iAJw8XjDisd5V5ag40p1w246YuqeyLUujrY+Nejc+R0MO4SKeWuOPaIZwIyWYmV2jcoqrJ+GqNPjTjksy9XCPSTHNQulYPd3vr5sWMEXCFY9Wvz4/UNQVIC3LwPxAx6zRvn+v6Q3ChrzgqHwyww7AjFQtT4qBrns=,iv:G1pAG7oj4gcxpiUFgSzZAol/DYCZGQk7mNZaY73CJZo=,tag:GWHzofuK5BaTxYyMSQ86Zw==,type:str]
+    version: 3.13.3
