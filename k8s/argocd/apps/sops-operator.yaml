@@ -24,3 +24,5 @@ spec:
     automated:
       selfHeal: true
       prune: false
+    syncOptions:
+      - CreateNamespace=true
