@@ -29,6 +29,7 @@ If you encounter any issues or have any suggestions, please feel free to open an
 - [x] Automated VM provisioning on Proxmox with OpenTofu
 - [x] Automated Kubernetes installation with Ansible and kubeadm
 - [x] Installing and managing applications using GitOps (Argo CD)
+- [x] Encrypted secrets in Git (SOPS)
 - [x] GPU passthrough and hardware transcoding (NVENC)
 - [x] Automated certificate management with a local CA
 - [x] Local DNS names (`*.home.arpa`) for exposed services
@@ -40,12 +41,11 @@ If you encounter any issues or have any suggestions, please feel free to open an
 - [x] Discord bot for cluster and backup status
 - [x] Safe shutdown of the whole lab from a password-protected button
 - [x] CI/CD platform (GitHub Actions)
+- [x] Automated version updates with approval (Renovate)
 
 Planned features:
 
 - [ ] Infrastructure testing
-- [ ] Automated version update (with approval)
-- [ ] Encrypted secrets in Git (SOPS)
 - [ ] Single sign-on
 - [ ] Private container registry
 - [ ] Automatic OS rolling upgrade
@@ -104,6 +104,11 @@ Planned features:
         <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/argo-cd.svg" alt="Argo CD"></td>
         <td><a href="https://argoproj.github.io/cd/">Argo CD</a></td>
         <td>Deploys the apps and the monitoring from the repository</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/cncf/artwork/projects/sops/icon/color/sops-icon-color.svg" alt="SOPS"></td>
+        <td><a href="https://getsops.io">SOPS</a></td>
+        <td>Encrypts the secrets in Git, <a href="https://github.com/isindir/sops-secrets-operator">sops-secrets-operator</a> decrypts them in the cluster</td>
     </tr>
     <tr>
         <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/metallb.svg" alt="MetalLB"></td>
@@ -293,6 +298,15 @@ Planned features:
         <td>Manifests that are no longer deployed</td>
     </tr>
     <tr>
+        <td rowspan="2"><img width="32" src="https://cdn.jsdelivr.net/gh/cncf/artwork/projects/sops/icon/color/sops-icon-color.svg" alt="SOPS"></td>
+        <td><a href=".sops.yaml"><code>.sops.yaml</code></a></td>
+        <td>Which files and fields get encrypted, and the public key</td>
+    </tr>
+    <tr>
+        <td><a href="k8s/secret-to-sops.sh"><code>k8s/secret-to-sops.sh</code></a></td>
+        <td>Copies a Secret from the cluster into an encrypted file</td>
+    </tr>
+    <tr>
         <td rowspan="2"><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/discord.svg" alt="Discord"></td>
         <td><a href="bot/"><code>bot/</code></a></td>
         <td>Discord bot for cluster and backup status. <code>.env</code> and <code>.venv</code> stay local</td>
@@ -404,6 +418,31 @@ Planned features:
 _`*.home.arpa` names resolve through a static DNS entry on the MikroTik that points to the
 Traefik address `192.168.88.100`_
 
+## Secrets
+
+The app secrets are in the repository as `*.enc.yaml` files, encrypted with SOPS and an [age](https://github.com/FiloSottile/age) key. Argo CD applies them the other manifests, then `sops-secrets-operator` decrypts them and creates the normal Kubernetes Secrets. GitHub Actions fails if a secret in `k8s/` isn't encrypted.
+
+The private key isn't in the repository. It's in `~/.config/sops/age/keys.txt` on my PC and in the `sops-age-key` Secret in the cluster, and it has a backup outside the homelab too, because nothing can be decrypted without it.
+
+To change a secret, open it with `sops`, which encrypts it again on save:
+
+```bash
+sops k8s/apps/homepage/secrets.enc.yaml
+```
+
+After it's merged, the app needs a restart to pick up the new value:
+
+```bash
+kubectl -n homepage rollout restart deployment homepage
+```
+
+On a new cluster, the key has to be added by hand before the operator can start:
+
+```bash
+kubectl create namespace sops
+kubectl -n sops create secret generic sops-age-key --from-file=keys.txt=$HOME/.config/sops/age/keys.txt
+```
+
 ## Some screenshots from deployed services
 
 <div align="center">
@@ -468,6 +507,8 @@ A few things that needed some head scratching to figure out:
 
 - Argo CD ignores `EndpointSlice` objects by default, so I had to set my own `resource.exclusions` for it to manage the one behind the power button. The kube-prometheus-stack chart also makes a new token for the Grafana image renderer on every render, so it would never be in sync without a secret. Deleting an Application on the Argo CD page deletes the running app too, unless you pick Non-cascading.
 
+- The SOPS operator doesn't touch a Secret that it didn't create, so the ones I made manually needed the `sopssecret/managed=true` annotation before it took them over.
+
 ### Networking & DNS
 
 - Pods inherit `home.arpa` as a DNS search domain, so a MikroTik wildcard like `.*\.home\.arpa` also matches `external-name.com.home.arpa` and sends external lookups (like metadata fetches) to Traefik. Restricting the regex to single labels (`^[a-z0-9-]+\.home\.arpa$`) fixes it. Setting `ndots: 1` on a pod also works around it, though that breaks short names like `loki.monitoring`.
@@ -492,4 +533,4 @@ A few things that needed some head scratching to figure out:
 ### Ansible & Git
 
 - Ansible handlers don't run when a play fails, so anything that needs to be active right away (like `net.ipv4.ip_forward`) gets applied directly with `ansible.posix.sysctl`.
-- Git on Windows can turn LF line endings into CRLF and break bash scripts, so `.gitattributes` forces LF for `*.sh`, `power/` and the code of the bots.
+- Git on Windows can turn LF line endings into CRLF and break bash scripts, so `.gitattributes` forces LF for `*.sh`, `*.enc.yaml`, `power/` and the code of the bots. Git in WSL doesn't convert them by default, so `git add .` from there once committed 19 files I never touched. Setting `core.autocrlf` to `true` in the repository fixed it.
