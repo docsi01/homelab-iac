@@ -11,3 +11,4 @@ CHEATSHEET.md
 __pycache__/
 bot_poe2/*.json
 homelab-ca.crt
+keys.txt
