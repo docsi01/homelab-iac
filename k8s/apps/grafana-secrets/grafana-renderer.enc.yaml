@@ -1,0 +1,25 @@
+apiVersion: isindir.github.com/v1alpha3
+kind: SopsSecret
+metadata:
+    name: grafana-renderer
+    namespace: monitoring
+spec:
+    secretTemplates:
+        - name: ENC[AES256_GCM,data:O3TxIqEDR9G26g8Mhy4zPA==,iv:f2jgjRk+ZchgP1jzegbcQhoKBjOFQIxPhA6yPEZIemA=,tag:6fFqxE6Ge2UJz+4zWKrmCQ==,type:str]
+          stringData:
+            token: ENC[AES256_GCM,data:uFgPFKQ/U9f3P55vDopkuf0xnfjSyv2llVJkHiUwSJ+kp2op8GQIb0s/z1TOt+vzqqLr5bm4E6LgyVbmAmZtkA==,iv:S0iZqg/RhlgLEgGkmjPi/tH7qrLhiiHLtv7pQxS+2w4=,tag:C79N5tKzDi4kBHohaga/Aw==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBCS0VSbXJrNUJUTjhKWFNR
+            aUhKeG9PSzFxdEpsRFlKVkFwWFdRVDBxcUVJCjBTcytRN0h5bFBuSkhzZURMUHRl
+            b1NjcllXaSt1UFEyVEtpa0w5UzlUR0EKLS0tIFZnZ211bFVjMXRNWVoreVRZU09E
+            clZsdzEweEVub2M5bTY5MHVTcGRSbTQKaedAe/gqyl2oBSA28y+VA71scVG2gIaF
+            aylGoA8s3nRyMv+zpHyZuskU4SGkj2CRiz+OswBy3aVJ+gEQmF9ieQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1agljma3gj7zu7mjhga0q5qsf756jlhd95fj4khxrss98m5whzpzqm87qvz
+    encrypted_regex: (Templates|^data|^stringData)$
+    lastmodified: "2027-01-01T20:49:04Z"
+    mac: ENC[AES256_GCM,data:KHf36n+hNRIZa5NR9evEWTf3KFWmAKObL3DvFvq7igUA6BfiQ1llVsBCPpGg4nGkKBAW93CDlz1wYlDsqhzPDC6Hbttf5PgIyWe+IXSlODICLDVXSHXbdzd6xPiPYUkjoMZBaIcApH+g8N9RAzHmK69Y45Id24uuniscyod3UNo=,iv:qT4wMQ2V2X/gE57utOXfg5Rl3e/XhnNZMM9RbHgHUfA=,tag:YF81JXDASBX6iFeXYyH6yA==,type:str]
+    version: 3.13.3
