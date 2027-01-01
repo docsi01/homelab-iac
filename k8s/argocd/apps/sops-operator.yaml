@@ -1,0 +1,28 @@
+# turns the encrypted SopsSecrets into normal Secrets
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sops-operator
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://isindir.github.io/sops-secrets-operator/
+      chart: sops-secrets-operator
+      targetRevision: 0.30.2
+      helm:
+        valueFiles:
+          - $values/k8s/helm/sops-operator-values.yaml
+    # only here for the values file above
+    - repoURL: https://github.com/docsi01/homelab-iac.git
+      targetRevision: master
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: sops
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false
+    syncOptions:
+      - CreateNamespace=true

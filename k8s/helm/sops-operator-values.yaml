@@ -1,0 +1,12 @@
+secretsAsFiles:
+  - name: sops-age-key
+    mountPath: /etc/sops-age
+    secretName: sops-age-key
+extraEnv:
+  - name: SOPS_AGE_KEY_FILE
+    value: /etc/sops-age/keys.txt
+resources:
+  requests: { cpu: 10m, memory: 64Mi }
+  limits: { memory: 128Mi }
+securityContext:
+  enabled: true

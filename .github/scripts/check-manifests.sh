@@ -13,6 +13,9 @@ check() {
 # first value of a key in an Application file
 field() { awk -v k="$1:" '{ sub(/\r$/, ""); sub(/^ *- /, "") } $1 == k { print $2; exit }' "$2"; }
 
+target_namespace() { awk '{ sub(/\r$/, "") } $1 == "namespace:" { n = $2 } END { print n }' "$1"; }
+
+
 render() {
   local file="$1" chart path values
   chart="$(field chart "$file")"
@@ -20,7 +23,7 @@ render() {
     values="$(sed -n 's/.*[$]values\/\([^[:space:]]*\).*/\1/p' "$file")"
     helm template "$(field name "$file")" "$chart" \
       --repo "$(field repoURL "$file")" --version "$(field targetRevision "$file")" \
-      --namespace monitoring --kube-version "$KUBE_VERSION" --api-versions monitoring.coreos.com/v1 \
+      --namespace "$(target_namespace "$file")" --kube-version "$KUBE_VERSION" --api-versions monitoring.coreos.com/v1 \
       --values "$values"
     return
   fi
