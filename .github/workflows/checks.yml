@@ -32,6 +32,8 @@ jobs:
           sudo tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks
       - name: Look for secrets
         run: gitleaks git --redact --verbose
+      - name: Look for unencrypted secrets
+        run: bash .github/scripts/check-secrets.sh
 
   tofu:
     name: OpenTofu
