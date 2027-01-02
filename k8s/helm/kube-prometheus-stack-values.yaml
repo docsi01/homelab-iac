@@ -68,7 +68,7 @@ grafana:
     existingSecret: grafana-renderer
     image:
       # renovate: image=grafana/grafana-image-renderer
-      tag: v5.12.14
+      tag: v5.12.15
       pullPolicy: IfNotPresent
     resources:
       requests: { cpu: 100m, memory: 448Mi }
