@@ -45,6 +45,12 @@ spec:
                   # keep the newest 14
                   ls -1t "$DEST"/forgejo-*.tar.gz | tail -n +15 | xargs -r rm -f
                   ls -lh "$DEST" | tail -5
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
               volumeMounts:
                 - name: work
                   mountPath: /work

@@ -1,0 +1,26 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "WSL",
+            "type": "process",
+            "command": "wsl.exe",
+            "options": { "cwd": "${workspaceFolder}" },
+            "isBackground": true,
+            "problemMatcher": [],
+            "presentation": { "panel": "dedicated", "reveal": "always", "echo": false, "showReuseMessage": false },
+            "runOptions": { "runOn": "folderOpen" }
+        },
+        {
+            "label": "Git Bash",
+            "type": "process",
+            "command": "C:\\Program Files\\Git\\bin\\bash.exe",
+            "args": ["--login", "-i"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "isBackground": true,
+            "problemMatcher": [],
+            "presentation": { "panel": "dedicated", "reveal": "always", "echo": false, "showReuseMessage": false },
+            "runOptions": { "runOn": "folderOpen" }
+        }
+    ]
+}
