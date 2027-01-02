@@ -112,6 +112,10 @@ data:
             icon: vaultwarden
             href: https://vault.home.arpa
             siteMonitor: http://vaultwarden.vaultwarden.svc.cluster.local./alive
+        - Forgejo:
+            icon: forgejo
+            href: https://git.home.arpa
+            siteMonitor: http://forgejo.forgejo.svc.cluster.local./api/healthz
         - Speedtest Tracker:
             icon: speedtest-tracker
             href: http://speedtest.home.arpa
