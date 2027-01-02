@@ -25,7 +25,7 @@ If you encounter any issues or have any suggestions, please feel free to open an
 
 ## Features
 
-- [x] Applications: Jellyfin, Home Assistant, Vaultwarden, Homepage, TrguiNG, etc.
+- [x] Applications: Jellyfin, Home Assistant, Vaultwarden, Forgejo, Homepage, TrguiNG, etc.
 - [x] Automated VM provisioning on Proxmox with OpenTofu
 - [x] Automated Kubernetes installation with Ansible and kubeadm
 - [x] Installing and managing applications using GitOps (Argo CD)
@@ -37,7 +37,7 @@ If you encounter any issues or have any suggestions, please feel free to open an
 - [x] Dynamic storage on the NAS over NFS
 - [x] Metrics, dashboards and logs (Prometheus, Grafana, Loki)
 - [x] Alerts to Discord
-- [x] Nightly etcd and Vaultwarden backups to the NAS
+- [x] Nightly etcd, Vaultwarden and Forgejo backups to the NAS
 - [x] Discord bot for cluster and backup status
 - [x] Safe shutdown of the whole lab from a password-protected button
 - [x] CI/CD platform (GitHub Actions)
@@ -378,6 +378,12 @@ Planned features:
         <td>Self-hosted password manager that works with the Bitwarden apps</td>
     </tr>
     <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/forgejo.svg" alt="Forgejo"></td>
+        <td><a href="https://forgejo.org">Forgejo</a></td>
+        <td><a href="https://git.home.arpa"><code>https://git.home.arpa</code></a>, SSH on <code>192.168.88.101</code></td>
+        <td>Self-hosted Git server for private repositories</td>
+    </tr>
+    <tr>
         <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/jellyfin.svg" alt="Jellyfin"></td>
         <td><a href="https://jellyfin.org">Jellyfin</a></td>
         <td><a href="http://jellyfin.home.arpa"><code>http://jellyfin.home.arpa</code></a>, NodePort <code>30096</code></td>
@@ -412,6 +418,12 @@ Planned features:
         <td>Vaultwarden backup</td>
         <td>CronJob <code>vaultwarden/vaultwarden-backup</code></td>
         <td>Saves the password database, keys and attachments to the NAS every night</td>
+    </tr>
+    <tr>
+        <td><img width="32" src="https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/forgejo.svg" alt="Forgejo backup"></td>
+        <td>Forgejo backup</td>
+        <td>CronJob <code>forgejo/forgejo-backup</code></td>
+        <td>Saves the repositories, database and keys to the NAS every night</td>
     </tr>
 </table>
 
