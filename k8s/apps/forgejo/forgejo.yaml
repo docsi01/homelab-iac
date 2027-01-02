@@ -1,0 +1,158 @@
+# git server: https://git.home.arpa, git over ssh is on 192.168.88.101
+# needs secrets.enc.yaml (key: SECRET_KEY)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: forgejo
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forgejo
+  namespace: forgejo
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: forgejo
+  template:
+    metadata:
+      labels:
+        app: forgejo
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: k8s-w-4
+      initContainers:
+        # the hostPath folder belongs to root at first, forgejo runs as 1000
+        - name: permissions
+          image: codeberg.org/forgejo/forgejo:17.0.5-rootless
+          command: ["chown", "1000:1000", "/var/lib/gitea"]
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [CHOWN]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/gitea
+      containers:
+        - name: forgejo
+          image: codeberg.org/forgejo/forgejo:17.0.5-rootless
+          ports:
+            - name: http
+              containerPort: 3000
+            - name: ssh
+              containerPort: 2222
+          env:
+            # FORGEJO__section__KEY ends up in app.ini
+            - name: FORGEJO__server__DOMAIN
+              value: git.home.arpa
+            - name: FORGEJO__server__ROOT_URL
+              value: https://git.home.arpa/
+            - name: FORGEJO__server__SSH_DOMAIN
+              value: 192.168.88.101        # git.home.arpa points to traefik, that only does http(s)
+            - name: FORGEJO__server__SSH_PORT
+              value: "22"
+            - name: FORGEJO__server__SSH_LISTEN_PORT
+              value: "2222"
+            - name: FORGEJO__database__DB_TYPE
+              value: sqlite3
+            - name: FORGEJO__security__INSTALL_LOCK
+              value: "true"                # skips the setup page
+            - name: FORGEJO__security__SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: forgejo-secrets
+                  key: SECRET_KEY
+            - name: FORGEJO__service__DISABLE_REGISTRATION
+              value: "true"
+            - name: FORGEJO__actions__ENABLED
+              value: "false"               # needs a runner first
+            - name: TZ
+              value: Europe/Budapest
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /api/healthz
+              port: http
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/gitea
+      volumes:
+        - name: data
+          hostPath:
+            path: /var/lib/forgejo
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: forgejo
+  namespace: forgejo
+spec:
+  selector:
+    app: forgejo
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: forgejo-ssh
+  namespace: forgejo
+  annotations:
+    metallb.io/loadBalancerIPs: 192.168.88.101
+spec:
+  type: LoadBalancer
+  selector:
+    app: forgejo
+  ports:
+    - name: ssh
+      port: 22
+      targetPort: ssh
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: forgejo
+  namespace: forgejo
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    cert-manager.io/cluster-issuer: homelab-ca
+    cert-manager.io/usages: "digital signature,key encipherment,server auth"   # iphones refuse certs without server auth
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [git.home.arpa]
+      secretName: forgejo-tls
+  rules:
+    - host: git.home.arpa
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: forgejo
+                port:
+                  name: http
