@@ -244,7 +244,7 @@ spec:
           mountPath: /app/config
       containers:
       - name: homepage
-        image: ghcr.io/gethomepage/homepage:v2.11.0
+        image: ghcr.io/gethomepage/homepage:v2.11.1
         env:
         - name: HOMEPAGE_ALLOWED_HOSTS
           value: "homepage.home.arpa,homepage.homepage.svc.cluster.local:3000,192.168.88.121:30085"
