@@ -1,0 +1,71 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: forgejo-backup
+  namespace: forgejo
+spec:
+  schedule: "0 4 * * *"
+  timeZone: Europe/Budapest
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsUser: 1000 # only forgejo's own user can read its files
+            runAsGroup: 1000
+            fsGroup: 1000
+          nodeSelector:
+            kubernetes.io/hostname: k8s-w-4
+          containers:
+            - name: backup
+              image: keinos/sqlite3:3.55.0
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  STAMP=$(date +%Y%m%d-%H%M%S)
+                  DEST=/backup/forgejo
+                  mkdir -p "$DEST"
+                  # consistent copy of the live database (safe while Forgejo is running)
+                  sqlite3 /work/forgejo/data/gitea.db ".backup '/work/gitea.db'"
+                  # everything else, app.ini has keys in it that the logins need after a restore
+                  # packages are left out because they can get big
+                  tar czf "$DEST/.tmp-$STAMP" -C /work \
+                    --exclude='forgejo/data/gitea.db*' --exclude=forgejo/packages \
+                    --exclude=forgejo/indexers --exclude=forgejo/queues \
+                    --exclude=forgejo/repo-archive --exclude=forgejo/tmp \
+                    forgejo gitea.db
+                  mv "$DEST/.tmp-$STAMP" "$DEST/forgejo-$STAMP.tar.gz"
+                  # keep the newest 14
+                  ls -1t "$DEST"/forgejo-*.tar.gz | tail -n +15 | xargs -r rm -f
+                  ls -lh "$DEST" | tail -5
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+                - name: data
+                  mountPath: /work/forgejo
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: work
+              emptyDir: {}
+            - name: data
+              hostPath:
+                path: /var/lib/forgejo
+                type: Directory
+            - name: backup
+              nfs:
+                server: 192.168.88.21
+                path: /Pve-x299/backups
